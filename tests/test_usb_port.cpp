@@ -2,14 +2,16 @@
 #include <string>
 #include <thread>
 
-#include "fake_usbmuxd.hpp"
 #include "iphone_srf/clock_offset.hpp"
+#include "iphone_srf/sim/fake_usbmuxd.hpp"
 #include "iphone_srf/usb_port.hpp"
 #include "test_framework.hpp"
 
 SRF_TEST(usb_port_stops_quickly_while_usbmuxd_hangs) {
   const std::string path = "/tmp/iphone_srf_test_" + std::to_string(::getpid()) + "_hang";
-  const int server = listen_at(path, 0);  // never accepts: the first port waits for an answer, the second one for its turn
+  ::unlink(path.c_str());
+  const int server = iphone_srf::sim::listen_at(path, 0);  // never accepts: the first port waits for an answer, the second one for its turn
+  CHECK(server >= 0);
   iphone_srf::UsbPort first({path, 2345});
   iphone_srf::UsbPort second({path, 2345});
   first.start([] { return std::string(); });

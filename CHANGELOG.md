@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
 
+### Changed
+
+- Terminal viewer: the menu key of the iPhone screen is `y` (`u` is the drone teleop of srf-viz).
+
 ### Fixed
 
 - `SensorStreamNode` no longer reports "the app closed the connection…" on `diagnostics` and in the log while it is being destroyed.
@@ -19,6 +23,8 @@ Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
 - `iphone_srf::sensor_stream`: pure parser of the app's protobuf messages, without libprotobuf; drops sizes that do not fit the data.
 - `UsbPort`: usbmuxd client for any app's port, on its own thread; reconnects after an unplug and says in words what is missing. `ClockOffset`: the phone's timestamps on this computer's clock.
 - One folder per supported app: `nodes/sensor_stream/`.
+- `clock_offset` in `diagnostics`: `header.stamp` minus the phone's own time.
+- Simulated phone for srf-simulator (`sim/`, `iphone_srf::sim::SimulatedSensorStream`): its IMU from the robot's true motion, sent through a fake usbmuxd to the real node. The tests use the same fake.
 - Viewer plugins for srf-viz (`viz/`): Qt `iphone_srf::viz_qt`, terminal `iphone_srf::viz_tui` and web `iphone_srf::viz_web` (`plugins/iphone.js`) — the state of the phone and a switch per topic; built only where the srf-viz targets exist.
 - One-step build: when srf-engine is not next to the repo, CMake fetches it from GitHub (`SRF_ENGINE_GIT_TAG`, default `main`).
 - Tests (`iphone_srf_tests`): USB port, clock, parser and node against a stand-in usbmuxd.

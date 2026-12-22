@@ -14,7 +14,7 @@ namespace iphone_srf::viz {
 
 class IphoneTuiPlugin final : public srf_viz::tui::Plugin {
  public:
-  explicit IphoneTuiPlugin(std::string status_name = "iPhone", std::string node = "sensor_stream", std::string menu_key = "u");
+  explicit IphoneTuiPlugin(std::string status_name = "iPhone", std::string node = "sensor_stream", std::string menu_key = "y");
   ~IphoneTuiPlugin() override;
   [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"iphone", "iPhone"}; }
   void install(srf_viz::tui::App& app) override;

@@ -1,28 +1,18 @@
 #pragma once
-// Builds SensorStream messages (protobuf) for the tests
+// SensorStream messages for the tests, made with the simulated phone's writer
 #include <cstdint>
-#include <cstring>
 #include <string>
+
+#include "iphone_srf/sim/sensor_stream_messages.hpp"
 
 namespace messages {
 
-inline std::string varint(std::uint64_t value) {
-  std::string out;
-  for (; value > 127; value >>= 7) out += static_cast<char>((value & 127) | 128);
-  return out + static_cast<char>(value);
-}
-inline std::string number(int field, std::uint64_t value) { return varint(static_cast<std::uint64_t>(field) << 3) + varint(value); }
-inline std::string bytes(int field, const std::string& body) { return varint(static_cast<std::uint64_t>(field) << 3 | 2) + varint(body.size()) + body; }
-inline std::string real(int field, float value) {
-  std::string out(4, '\0');
-  std::memcpy(out.data(), &value, 4);
-  return varint(static_cast<std::uint64_t>(field) << 3 | 5) + out;
-}
+using namespace iphone_srf::sim::sensor_stream;
 
 inline constexpr std::uint64_t kStamp = 5'000'000'000;  // 5 s on the phone's clock
 
-// acceleration z 9.5, angular velocity x 0.1 and z -1.5 (zeros are left out, as proto3 does), no orientation
-inline std::string imu() { return bytes(1, number(1, kStamp) + bytes(2, real(3, 9.5F)) + bytes(3, real(1, 0.1F) + real(3, -1.5F))); }
+// acceleration z 9.5, angular velocity x 0.1 and z -1.5, no orientation
+inline std::string imu() { return bytes(1, number(1, kStamp) + bytes(2, reals<3>({0, 0, 9.5})) + bytes(3, reals<3>({0.1, 0, -1.5}))); }
 
 // The start of a 640 × 480 JPEG: an APP0 segment, then the frame header. The message itself claims another size
 inline std::string color() {

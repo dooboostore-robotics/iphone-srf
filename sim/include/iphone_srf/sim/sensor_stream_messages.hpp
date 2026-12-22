@@ -1,0 +1,45 @@
+#pragma once
+// What the SensorStream app sends: protobuf messages in PeerTalk frames (the other direction of sensor_stream_protocol.hpp)
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+namespace iphone_srf::sim::sensor_stream {
+
+inline std::string varint(std::uint64_t value) {
+  std::string out;
+  for (; value > 127; value >>= 7) out += static_cast<char>((value & 127) | 128);
+  return out + static_cast<char>(value);
+}
+inline std::string number(int field, std::uint64_t value) { return varint(static_cast<std::uint64_t>(field) << 3) + varint(value); }
+inline std::string bytes(int field, const std::string& body) { return varint(static_cast<std::uint64_t>(field) << 3 | 2) + varint(body.size()) + body; }
+inline std::string real(int field, float value) {
+  std::string out(4, '\0');
+  std::memcpy(out.data(), &value, 4);
+  return varint(static_cast<std::uint64_t>(field) << 3 | 5) + out;
+}
+// Vector3 / Quaternion. Zeros are left out, as proto3 does
+template <std::size_t N>
+std::string reals(const std::array<double, N>& values) {
+  std::string out;
+  for (std::size_t i = 0; i < N; ++i) {
+    if (const auto value = static_cast<float>(values[i]); value != 0.0F) out += real(static_cast<int>(i) + 1, value);
+  }
+  return out;
+}
+// stamp: ns, the phone's clock. orientation: x y z w
+inline std::string imu(std::uint64_t stamp, const std::array<double, 3>& acceleration, const std::array<double, 3>& angular_velocity,
+                       const std::array<double, 4>& orientation) {
+  return bytes(1, number(1, stamp) + bytes(2, reals(acceleration)) + bytes(3, reals(angular_velocity)) + bytes(4, reals(orientation)));
+}
+
+inline std::string big_endian(std::size_t v) { return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8), static_cast<char>(v)}; }
+// One message in its PeerTalk frame (type 200)
+inline std::string frame(const std::string& message) {
+  return big_endian(1) + big_endian(200) + big_endian(0) + big_endian(message.size() + 4) + big_endian(message.size()) + message;
+}
+inline std::string heartbeat() { return big_endian(1) + big_endian(201) + big_endian(0) + big_endian(0); }
+
+}  // namespace iphone_srf::sim::sensor_stream

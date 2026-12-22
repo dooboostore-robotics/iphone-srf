@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 
 #include "iphone_srf/clock_offset.hpp"
@@ -18,7 +19,7 @@ namespace iphone_srf {
 // An iPhone on USB that runs the SensorStream app, as a sensor of the robot (or of a hand-held camera).
 // Publishes what is enabled — imu/data (Imu), color_image/compressed (Image "jpeg"), depth_image (Image "16UC1"),
 // pointcloud (PointCloud2) — and its health on `diagnostics` (connected, <data>_rate, bad_messages, sample_age,
-// angular_speed, acceleration). Publishes no TF: the pose comes from whoever fuses the IMU (srf-localization's EkfNode).
+// clock_offset, angular_speed, acceleration). Publishes no TF: the pose comes from whoever fuses the IMU (srf-localization's EkfNode).
 //
 // Parameters:
 //   enable_imu true, enable_color false, enable_depth false, enable_pointcloud false — switch at run time through
@@ -52,6 +53,7 @@ class SensorStreamNode final : public srf_engine::Node {
     std::uint64_t bad = 0;
     double angular_speed = 0.0;  // rad/s
     double acceleration = 0.0;   // m/s²
+    std::optional<double> clock_offset;  // s, published stamp - the phone's own
   };
   std::mutex mutex_;
   Counts counts_;    // (mutex_)

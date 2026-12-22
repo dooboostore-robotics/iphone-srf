@@ -6,9 +6,10 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 
-#include "../fake_usbmuxd.hpp"
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
+#include "iphone_srf/sim/fake_usbmuxd.hpp"
 #include "messages.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
@@ -19,10 +20,20 @@ namespace msgs = srf_engine::msgs;
 
 namespace {
 
-std::string big(std::size_t v) { return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8), static_cast<char>(v)}; }
-// PeerTalk frame with one message
-std::string frame(const std::string& message) { return big(1) + big(200) + big(0) + big(message.size() + 4) + big(message.size()) + message; }
-const std::string kHeartbeat = big(1) + big(201) + big(0) + big(0);
+using iphone_srf::sim::FakeUsbmuxd;
+using messages::frame;
+const std::string kHeartbeat = messages::heartbeat();
+
+// An app that sends these bytes, one by one, and then `repeat` again and again: a real phone is never silent
+FakeUsbmuxd::App play(std::string first, std::string repeat) {
+  return [first = std::move(first), repeat = std::move(repeat)](const FakeUsbmuxd::Connection& connection, int number) {
+    if (number > 0) return connection.hold();  // only the first connection gets data: a reconnect would stay silent
+    for (const char byte : first) {
+      if (!connection.send(std::string(1, byte))) return;
+    }
+    while (!connection.done() && connection.send(repeat)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  };
+}
 
 struct Seen {
   std::mutex mutex;
@@ -90,13 +101,13 @@ const std::string kEverything = kHeartbeat + frame(messages::imu()) + frame(mess
 }  // namespace
 
 SRF_TEST(sensor_stream_node_publishes_the_imu_and_nothing_else_by_default) {
-  FakeUsbmuxd usbmuxd(0, kEverything, kEverything);
+  FakeUsbmuxd usbmuxd(play(kEverything, kEverything));
   srf_engine::Context context;
   Seen seen;
   const Watch watch(context, seen);
   {
     iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}});
-    CHECK(wait_for(seen, [&] { return seen.imu && seen.health == "ok" && seen.values["depth_rate"] == "off"; }));
+    CHECK(wait_for(seen, [&] { return seen.imu && seen.health == "ok" && seen.values["depth_rate"] == "off" && !seen.values["clock_offset"].empty(); }));
   }
   std::lock_guard<std::mutex> lock(seen.mutex);
   CHECK(seen.images.empty());
@@ -108,7 +119,7 @@ SRF_TEST(sensor_stream_node_publishes_the_imu_and_nothing_else_by_default) {
 }
 
 SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
-  FakeUsbmuxd usbmuxd(0, kEverything, kEverything);
+  FakeUsbmuxd usbmuxd(play(kEverything, kEverything));
   srf_engine::Context context;
   Seen seen;
   const Watch watch(context, seen);
@@ -130,7 +141,7 @@ SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
 
 SRF_TEST(sensor_stream_node_switches_topics_while_it_runs) {
   const std::string both = frame(messages::imu()) + frame(messages::depth());
-  FakeUsbmuxd usbmuxd(0, both, both);  // takes one connection only: a reconnect would stay silent
+  FakeUsbmuxd usbmuxd(play(both, both));
   srf_engine::Context context;
   Seen seen;
   const Watch watch(context, seen);
@@ -168,7 +179,7 @@ SRF_TEST(sensor_stream_node_switches_topics_while_it_runs) {
 }
 
 SRF_TEST(sensor_stream_node_names_what_is_missing_and_counts_bad_messages) {
-  FakeUsbmuxd usbmuxd(0, frame(messages::imu()) + frame(messages::depth(4, 3, 48)), kHeartbeat);
+  FakeUsbmuxd usbmuxd(play(frame(messages::imu()) + frame(messages::depth(4, 3, 48)), kHeartbeat));
   srf_engine::Context context;
   Seen seen;
   const Watch watch(context, seen);
@@ -182,7 +193,7 @@ SRF_TEST(sensor_stream_node_names_what_is_missing_and_counts_bad_messages) {
 }
 
 SRF_TEST(sensor_stream_node_says_when_the_app_is_not_listening) {
-  FakeUsbmuxd usbmuxd(3);  // 3 = connection refused
+  FakeUsbmuxd usbmuxd(play("", ""), 3);  // 3 = connection refused
   srf_engine::Context context;
   Seen seen;
   const Watch watch(context, seen);
@@ -190,13 +201,13 @@ SRF_TEST(sensor_stream_node_says_when_the_app_is_not_listening) {
     iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}});
     CHECK(wait_for(seen, [&] { return seen.health.find("no app is listening on port 2345") != std::string::npos; }));
   }
-  CHECK(usbmuxd.connect_request.find("<integer>7</integer>") != std::string::npos);
-  CHECK(usbmuxd.connect_request.find("<integer>10505</integer>") != std::string::npos);  // port 2345 with its bytes swapped
+  CHECK(usbmuxd.connect_request().find("<integer>7</integer>") != std::string::npos);
+  CHECK(usbmuxd.connect_request().find("<integer>10505</integer>") != std::string::npos);  // port 2345 with its bytes swapped
 }
 
 SRF_TEST(sensor_stream_node_reports_no_fault_while_it_shuts_down) {
   for (int i = 0; i < 10; ++i) {  // the moment is short
-    FakeUsbmuxd usbmuxd(0, frame(messages::imu()), kHeartbeat);
+    FakeUsbmuxd usbmuxd(play(frame(messages::imu()), kHeartbeat));
     srf_engine::Context context;
     Seen seen;
     const Watch watch(context, seen);

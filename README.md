@@ -91,7 +91,7 @@ You should see `100% tests passed, 0 tests failed out of 1` (`iphone_srf_tests`:
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-This runs `SensorStreamNode` against a stand-in usbmuxd ([tests/fake_usbmuxd.hpp](tests/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, and says what to do when the app is not listening. You should see five `[ OK ] sensor_stream_node_…` lines and `all tests passed (5 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+This runs `SensorStreamNode` against a stand-in usbmuxd ([sim/include/iphone_srf/sim/fake_usbmuxd.hpp](sim/include/iphone_srf/sim/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, and says what to do when the app is not listening. You should see six `[ OK ] sensor_stream_node_…` lines and `all tests passed (6 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
 
 ### 7. Use it in your project
 
@@ -159,7 +159,7 @@ iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", t
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long the status is a warning. Changeable at run time |
 | `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
 
-The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, or `off`), bad_messages, sample_age (s), angular_speed (°/s), acceleration (the length of the vector).
+The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
 With several phones plugged in, the first one usbmuxd lists is used.
 
@@ -231,7 +231,7 @@ Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-vi
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (dock "iPhone") |
-| Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `u` → "iPhone" screen) |
+| Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `y` → "iPhone" screen) |
 | Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (panel "iPhone") |
 
 Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The web plugin's `configure()` adds this repo's `viz/web/www` (holding `plugins/iphone.js`) to the gateway's static folders, so the app needs no copy of the JS.
@@ -245,6 +245,39 @@ target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # or iphone_srf:
 
 This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which builds the plugins when srf-viz was added before the driver. Example: srf-examples' `tests/rgbd-slam`.
 
+## Simulator
+
+`sim/` has a phone for [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator): `iphone_srf::sim::SimulatedSensorStream`. It is fixed to a robot of the simulation and sends its IMU the way the app does (protobuf through a fake usbmuxd), so the real `SensorStreamNode` connects to it: protocol, clock mapping, reconnects and switches are the real ones. It sends the IMU only.
+
+```cmake
+add_subdirectory(<path>/iphone-srf/sim ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_sim)  # after srf-simulator
+target_link_libraries(my_simulator PRIVATE iphone_srf::sim)
+```
+
+```cpp
+#include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
+#include "iphone_srf/sim/simulated_sensor_stream.hpp"
+
+iphone_srf::sim::SimulatedSensorStreamOptions options;
+options.phone.rpy = {1.5708, 0.0, 1.5708};      // how it is mounted, seen from the robot's base (rad)
+iphone_srf::sim::SimulatedSensorStream phone(options);  // must outlive the simulator
+simulator.add_plugin(phone);                    // or phone.attach(...) a CameraMount
+iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", phone.usbmuxd_socket()}});
+```
+
+| What | Value | Where from |
+|---|---|---|
+| Turn rate, acceleration | from the robot's true pose at the place of the phone, interpolated to the time of each reading | — |
+| White noise | 8.0·10⁻⁵ rad/s/√Hz, 1.4·10⁻³ m/s²/√Hz | Bosch BMI160, still for 111 hours: [TUM VI](https://arxiv.org/abs/1804.06120) |
+| Bias walk | 2.2·10⁻⁶ rad/s²/√Hz, 8.6·10⁻⁵ m/s³/√Hz | the same |
+| Bias at the start | σ 0.002 rad/s, 0.05 m/s² | assumed |
+| The phone's clock | starts at 5000 s, 20 ppm fast | assumed |
+| Delay | 3 ms + jitter (σ 2 ms), but never less than one simulation step (10 ms) | assumed |
+| Gravity in the acceleration | left out; `options.gravity = true` puts it in | not known for the real app: a review in the App Store asks for a way to include it |
+| Orientation | true tilt, heading from an arbitrary start | assumed |
+
+All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time; at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `sim/` is built only where srf-simulator has that header.
+
 ## Adding another app
 
 Give it its own folder next to `nodes/sensor_stream/` — `include/iphone_srf/nodes/<app>/`, `src/nodes/<app>/`, `tests/<app>/` — with a parser of its messages (pure functions) and a node. Let the node hold a `UsbPort` for the connection and a `ClockOffset` for the stamps. Then add a line to [Supported apps](#supported-apps).
@@ -255,7 +288,8 @@ Give it its own folder next to `nodes/sensor_stream/` — `include/iphone_srf/no
 include/iphone_srf/  usb_port.hpp  clock_offset.hpp       any app
                      nodes/sensor_stream/                 one folder per app: sensor_stream_node.hpp  sensor_stream_protocol.hpp
 src/                 the same
-tests/               test_usb_port.cpp  fake_usbmuxd.hpp  sensor_stream/
+tests/               test_usb_port.cpp  sensor_stream/
+sim/                 simulated phone for srf-simulator, and the fake (fake_usbmuxd.hpp) the tests use — see "Simulator"
 viz/                 viewer plugins: core/ qt/ tui/ web/ (+ web/www/plugins/iphone.js) — see "Viewer plugins"
 ```
 

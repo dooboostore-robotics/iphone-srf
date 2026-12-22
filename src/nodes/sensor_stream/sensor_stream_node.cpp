@@ -93,9 +93,11 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
       ++counts_.bad;
       return;
     }
-    message->header.stamp = clock_.to_local(message->header.stamp, arrived, *kind == Data::Imu);
+    const double phone_stamp = message->header.stamp;
+    message->header.stamp = clock_.to_local(phone_stamp, arrived, *kind == Data::Imu);
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      counts_.clock_offset = message->header.stamp - phone_stamp;
       ++counts_.messages[index];
       counts_.at[index] = arrived;
       if constexpr (std::is_same_v<decltype(message), std::optional<srf_engine::msgs::Imu>>) {
@@ -145,6 +147,7 @@ void SensorStreamNode::publish_diagnostics() {
   }
   add("bad_messages", std::to_string(counts.bad));
   if (const double newest = *std::max_element(counts.at.begin(), counts.at.end()); newest >= 0.0) add("sample_age", fixed(time - newest));
+  if (counts.clock_offset) add("clock_offset", fixed(*counts.clock_offset, 6));  // s: stamp - clock_offset = the phone's own time
   if (enabled_[0].value() && fresh(0)) {
     add("angular_speed", fixed(counts.angular_speed * 180.0 / std::numbers::pi));  // deg/s
     add("acceleration", fixed(counts.acceleration));                               // m/s²

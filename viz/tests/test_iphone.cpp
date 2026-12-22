@@ -20,7 +20,7 @@ SRF_TEST(iphone_screen_shows_device_values) {
   app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
-  drive.press("u");  // 탭 글자 = 바로 그 탭
+  drive.press("y");  // 탭 글자 = 바로 그 탭
   CHECK(drive.shows("메인 › iPhone"));
   CHECK(drive.shows("iPhone: 데이터 없음"));
 
@@ -55,7 +55,7 @@ SRF_TEST(iphone_screen_switches_a_topic_through_the_node_parameter) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
-  drive.press("u");
+  drive.press("y");
   CHECK(drive.shows("깊이 — ○ 꺼짐"));
 
   msgs::DiagnosticArray array;
