@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
 
+### Fixed
+
+- `SensorStreamNode` no longer reports "the app closed the connection…" on `diagnostics` and in the log while it is being destroyed.
+
 ### Added
 
 - `iphone_srf::SensorStreamNode` (app: SensorStream by Martijn Habers): publishes the IMU (`imu/data`) and, when enabled, color (`color_image/compressed`), depth (`depth_image`) and the point cloud (`pointcloud`), and its health on `diagnostics`. Each topic can be switched at run time (`enable_*` through `<node>/set_parameters`). Publishes no TF. GPS is not read: srf-engine has no `NavSatFix` message.

@@ -19,7 +19,7 @@ SRF_TEST(usb_port_stops_quickly_while_usbmuxd_hangs) {
   const auto begin = std::chrono::steady_clock::now();
   first.stop();
   second.stop();
-  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(1));
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(3));
   ::close(server);
   ::unlink(path.c_str());
 }

@@ -1,5 +1,6 @@
 #pragma once
 // Stands in for usbmuxd with one phone (device 7)
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -29,9 +30,9 @@ inline int listen_at(const std::string& path, int backlog) {
 class FakeUsbmuxd {
  public:
   // connect_result: 0 = the app listens and sends these bytes, 3 = connection refused
-  // repeat: sends them again and again
-  explicit FakeUsbmuxd(int connect_result, std::string stream = {}, bool repeat = false)
-      : connect_result_(connect_result), stream_(std::move(stream)), repeat_(repeat) {
+  // repeat: sent again and again after that, so that the port does not take the silence for a dead connection
+  explicit FakeUsbmuxd(int connect_result, std::string stream = {}, std::string repeat = {})
+      : connect_result_(connect_result), stream_(std::move(stream)), repeat_(std::move(repeat)) {
     std::signal(SIGPIPE, SIG_IGN);  // the port may close first
     path = "/tmp/iphone_srf_test_" + std::to_string(::getpid()) + "_" + std::to_string(connect_result);
     server_ = listen_at(path, 4);
@@ -59,17 +60,24 @@ class FakeUsbmuxd {
     out += plist;
     (void)!::write(fd, out.data(), out.size());
   }
+  int next_connection() {  // -1 = nobody came before the end
+    while (!done_) {
+      pollfd waiting{server_, POLLIN, 0};
+      if (::poll(&waiting, 1, 20) > 0) return ::accept(server_, nullptr, nullptr);
+    }
+    return -1;
+  }
   void serve() {
-    const int list = ::accept(server_, nullptr, nullptr);
+    const int list = next_connection();
     (void)request(list);
     answer(list, "<dict><key>DeviceList</key><array><dict><key>DeviceID</key><integer>7</integer></dict></array></dict>");
-    const int stream = ::accept(server_, nullptr, nullptr);
+    const int stream = next_connection();
     connect_request = request(stream);
     answer(stream, "<dict><key>MessageType</key><string>Result</string><key>Number</key><integer>" + std::to_string(connect_result_) + "</integer></dict>");
     for (const char byte : stream_) (void)!::write(stream, &byte, 1);  // may arrive in pieces
     while (!done_ && connect_result_ == 0) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      if (repeat_) (void)!::write(stream, stream_.data(), stream_.size());
+      (void)!::write(stream, repeat_.data(), repeat_.size());
     }
     ::close(stream);
     ::close(list);
@@ -77,7 +85,7 @@ class FakeUsbmuxd {
 
   const int connect_result_;
   const std::string stream_;
-  const bool repeat_;
+  const std::string repeat_;
   int server_ = -1;
   std::atomic<bool> done_{false};
   std::thread thread_;

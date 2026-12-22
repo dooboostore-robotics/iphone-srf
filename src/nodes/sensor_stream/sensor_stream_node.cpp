@@ -60,8 +60,8 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
 }
 
 SensorStreamNode::~SensorStreamNode() {
-  usb_.stop();  // first: its thread publishes through this node
-  shutdown();
+  shutdown();  // first: the closed connection is no fault to report
+  usb_.stop();
 }
 
 // PeerTalk frames: version, type, tag, size (big endian), then the payload. Type 200 = length + one message, 201 = heartbeat
