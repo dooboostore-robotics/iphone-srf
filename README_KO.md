@@ -1,0 +1,264 @@
+[English](README.md) · 한국어
+
+# iphone-srf
+
+ROS 2 스타일의 C++ 로보틱스 프레임워크 [srf](https://github.com/dooboostore-robotics/srf) 용 아이폰 드라이버입니다. 아이폰을 USB 케이블로 꽂고 센서 앱을 켜면 자이로 · 가속도가 `imu/data` 로 들어오고, 켜면 카메라 · 깊이 · 점구름도 들어옵니다. ROS 2 도, 앱의 드라이버도 필요 없습니다.
+
+## 지원 앱
+
+| 앱 | 만든 사람 | App Store | Node | 상태 |
+|---|---|---|---|---|
+| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (무료) | `iphone_srf::SensorStreamNode` | 폰을 대신하는 가짜로는 됩니다. **진짜 아이폰으로는 아직 확인하지 않았습니다.** |
+
+Yerim Lab 의 **Sensor-Stream** (id6783206955) 과 헷갈리지 마세요: 이름만 비슷한 다른 앱이고, 이 드라이버로는 되지 않습니다.
+
+단위 · 축 · 중력도 확인 전입니다 — [아는 것과 짐작한 것](#아는-것과-짐작한-것)을 보세요.
+
+로봇에서 필요한 계층을 모두 담고 있습니다:
+
+| 계층 | 클래스 | 하는 일 |
+|---|---|---|
+| **Node** | `iphone_srf::SensorStreamNode` | **직접 만드는 건 이것 하나뿐입니다.** 앱의 메시지를 읽어 켠 데이터와 자기 상태를 publish 합니다. srf parameter 로 설정합니다. |
+| 메시지 파서 | `iphone_srf::sensor_stream` | 순수 함수 (USB 없음): 앱 메시지 하나의 바이트를 넣으면 srf 메시지 하나가 나옵니다. 크기를 모두 검사합니다. 단위 테스트가 있습니다. |
+| USB 포트 | `iphone_srf::UsbPort` | 앱과 상관없음: usbmuxd (시스템의 아이폰 USB 서비스) 에 폰을 물어 앱의 포트를 자기 스레드에서 열고, 케이블이 빠지면 다시 연결합니다. |
+| 시계 | `iphone_srf::ClockOffset` | 앱과 상관없음: 폰의 시각을 이 컴퓨터의 시계로 옮깁니다. 단위 테스트가 있습니다. |
+
+## 폰에서 할 일
+
+1. 앱을 설치하고, 폰을 꽂아 잠금을 풀고 **신뢰** 를 누릅니다.
+2. 앱의 **Settings › Network › USB** 를 고릅니다. 포트는 node 의 `port` (2345) 와 같아야 합니다.
+3. **Dashboard** 에서 쓸 센서를 켭니다.
+4. **Start Streaming** 을 누르고 앱을 열어 둡니다.
+
+(앱의 스토어 설명에서 옮긴 것입니다. 메뉴 이름은 버전마다 다를 수 있습니다.)
+
+## Topic
+
+| 데이터 | Topic (기본값) | 타입 | Frame | 빠르기 | 필요한 기종 | 내는 때 |
+|---|---|---|---|---|---|---|
+| IMU | `imu/data` | `Imu` | `imu_link` | 앱에서 정한 대로 | 모두 | **기본** |
+| 컬러 카메라 | `color_image/compressed` | `Image`, encoding `jpeg` | `color_image` | 30 Hz 까지 | 모두 | `enable_color` |
+| 깊이 | `depth_image` | `Image`, encoding `16UC1`, 256×192 | 폰이 보낸 이름 | 30 Hz 까지 | 뒤쪽 카메라: 라이다가 있는 아이폰만 (iPhone 12 Pro 부터의 Pro 기종) | `enable_depth` |
+| 점구름 | `pointcloud` | `PointCloud2` | 폰이 보낸 이름 | 적혀 있지 않음 | 적혀 있지 않음 | `enable_pointcloud` |
+| GPS | — | — | — | — | — | 지원 안 함: srf-engine 에 아직 `NavSatFix` 메시지가 없습니다 |
+
+topic 이름은 앱의 ROS 2 드라이버와 같고, 빠르기와 깊이 크기는 앱의 스토어 설명에 있는 것입니다. 모두 같이 켜도 됩니다: 컬러 · 깊이를 30 Hz 로 받아도 IMU 는 제 빠르기로 옵니다 (가짜로 시험함, 진짜 케이블은 더 느립니다). 안 쓰는 것은 앱에서도 끄세요. 케이블 시간만 차지합니다.
+
+공분산은 0 (모름) 으로 둡니다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 이 -1 입니다. 앱이 카메라 내부값을 보내지 않으므로 내지 않습니다.
+
+## 시작하기
+
+블록을 순서대로 복사해 실행하세요 — 아이폰은 없어도 됩니다. 3 ~ 6 단계와 7 단계의 CMake 프로젝트는 Ubuntu 24.04 (GCC 13, CMake 3.28) 에서 실행해 확인했습니다. macOS 는 아직 해 보지 않았습니다.
+
+### 1. 준비물
+
+CMake 3.25 이상, C++20 컴파일러, git, zlib (srf-engine 용). 드라이버 자체는 POSIX 소켓만 씁니다: libusbmuxd 도 protobuf 도 필요 없습니다.
+
+- **Ubuntu** — 패키지 `build-essential`, `cmake`, `git`, `zlib1g-dev`, 그리고 폰을 위한 `usbmuxd`. usbmuxd 는 아이폰을 꽂으면 스스로 뜨고 뽑으면 꺼집니다.
+- **macOS** — Xcode Command Line Tools 와 CMake. usbmuxd 는 시스템에 들어 있습니다.
+
+### 2. 소스 받기
+
+```bash
+git clone https://github.com/dooboostore-robotics/iphone-srf.git && cd iphone-srf
+```
+
+### 3. 구성 (configure)
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+이 드라이버는 [srf-engine](https://github.com/dooboostore-robotics/srf-engine) 이 필요합니다. 이 저장소 옆에 체크아웃이 있으면 (`../srf-engine`, 또는 `-DSRF_ENGINE_DIR=/path`) 그걸 쓰고, 없으면 첫 configure 때 GitHub 에서 받아오므로 (`-DSRF_ENGINE_GIT_TAG=main`) 네트워크 연결이 필요합니다.
+
+### 4. 빌드
+
+```bash
+cmake --build build -j 4
+```
+
+### 5. 테스트
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+`100% tests passed, 0 tests failed out of 1` 이 나와야 합니다 (`iphone_srf_tests`: USB 포트, 시계, 메시지 파서, node).
+
+### 6. 실행해 보기
+
+```bash
+SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
+```
+
+`SensorStreamNode` 를 가짜 usbmuxd ([tests/fake_usbmuxd.hpp](tests/fake_usbmuxd.hpp)) 에 연결해 돌립니다. 폰을 물어보는지, 앱의 포트에 붙는지, 기본은 IMU 만 내고 켠 것은 마저 내는지, 도는 동안 켜고 꺼지는지, 크기가 안 맞는 메시지를 버리는지, 앱이 듣고 있지 않을 때 할 일을 알려 주는지 확인합니다. `[ OK ] sensor_stream_node_…` 다섯 줄과 `all tests passed (5 ran)` 이 나와야 합니다. 폰이 있으면 [폰에서 할 일](#폰에서-할-일)을 따라 하고, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 node 를 만드세요.
+
+### 7. 내 프로젝트에서 사용하기
+
+CMake FetchContent 를 쓰면 손으로 clone 할 것이 없습니다 (프로젝트에 이미 `srf_engine::srf_engine` 이 없으면 srf-engine 도 함께 받아옵니다):
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_robot LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
+include(FetchContent)
+FetchContent_Declare(iphone_srf GIT_REPOSITORY https://github.com/dooboostore-robotics/iphone-srf.git GIT_TAG main GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(iphone_srf)
+
+add_executable(my_robot main.cpp)
+target_link_libraries(my_robot PRIVATE iphone_srf::iphone_srf)
+```
+
+또는 srf-engine 옆에 git submodule 로 넣고 engine 부터 `add_subdirectory` 하세요 ([srf-examples](https://github.com/dooboostore-robotics/srf-examples) 가 쓰는 방식).
+
+`GIT_TAG main` 은 최신 커밋을 따라갑니다. 재현 가능한 빌드가 필요하면 커밋 해시로 고정하세요. node 를 만드는 코드는 다음 섹션에 있습니다.
+
+### 8. 문제 해결
+
+무엇이 잘못됐는지는 node 가 로그와 `diagnostics` (뷰어 패널) 에 적습니다:
+
+| 문구 | 할 일 |
+|---|---|
+| `usbmuxd is not running - …` | 꽂힌 아이폰이 없거나, (Linux) `usbmuxd` 패키지가 없습니다. |
+| `no iPhone on USB - …` | 잠금을 풀고 신뢰를 누르세요. 충전 전용이 아닌 데이터 케이블을 쓰세요. |
+| `no app is listening on port 2345 of the iPhone - …` | 앱을 열어 USB 를 고르고 Start Streaming 을 누르세요. 앱의 포트와 `port` parameter 가 같아야 합니다. |
+| `connected, but no imu data - …` (또는 color, depth, pointcloud) | 앱의 Dashboard 에서 그 센서를 켜거나, node 에서 그 topic 을 [끄세요](#topic-켜고-끄기). |
+| `connected, everything is off` | 고장이 아닙니다: node 에서 topic 을 모두 껐습니다. |
+| `messages with an unexpected form are dropped (bad_messages)` | 앱이 이 드라이버가 모르는 꼴로 보냅니다 (예: 픽셀에 2 바이트가 아닌 깊이). 앱 버전과 아이폰 기종을 적어 issue 를 열어 주세요. |
+| `the app closed the connection or sent nothing for 3 s` | 앱이 열려 스트리밍 중인지, 케이블이 꽂혀 있는지 보세요. node 가 1초마다 다시 시도합니다. |
+| `unknown data on the app's port` | 다른 앱이 이 포트를 쓰고 있습니다. |
+| `usbmuxd closed the connection` | 폰을 뽑았다 다시 꽂으세요. |
+
+빌드:
+
+- **`CMake 3.25 or higher is required`** — CMake 가 너무 오래됐습니다 (Ubuntu 22.04 기본은 3.22). [Kitware APT 저장소](https://apt.kitware.com/)에서 새 버전을 설치하세요.
+- **첫 configure 가 `srf_engine` 에서 멈추거나 실패함** — GitHub 에서 srf-engine 을 clone 하는 중입니다. 네트워크를 확인하거나, 이 저장소 옆에 직접 clone 한 뒤 다시 configure 하세요.
+
+## srf 프로젝트에서 사용하기
+
+[시작하기 › 7](#7-내-프로젝트에서-사용하기) 처럼 라이브러리를 빌드에 추가한 뒤 node 를 만듭니다:
+
+```cpp
+#include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
+
+iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data 와 diagnostics
+
+// 깊이도 받으려면:
+iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", true}});
+```
+
+| Node parameter | 기본값 | 의미 |
+|---|---|---|
+| `enable_imu` | `true` | IMU 를 낸다. 실행 중 변경 가능 |
+| `enable_color` / `enable_depth` / `enable_pointcloud` | `false` | 컬러 카메라 / 깊이 / 점구름을 낸다. 실행 중 변경 가능 |
+| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` | [Topic](#topic) 표 | topic 이름 (읽기 전용) |
+| `imu_frame` | `imu_link` | IMU 의 frame (읽기 전용) |
+| `port` | `2345` | 앱의 USB 포트 (읽기 전용) |
+| `usbmuxd_socket` | `/var/run/usbmuxd` | usbmuxd 가 듣는 곳, Linux 와 macOS 가 같습니다 (읽기 전용) |
+| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 데이터가 없으면 상태가 경고입니다. 실행 중 변경 가능 |
+| `diagnostics_name` | `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
+
+node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), angular_speed (°/s), acceleration (벡터의 길이).
+
+폰이 여럿 꽂혀 있으면 usbmuxd 가 첫째로 알려 주는 것을 씁니다.
+
+### topic 켜고 끄기
+
+topic 하나하나를 node 가 도는 동안 표준 parameter service `<node>/set_parameters` 로 켜고 끌 수 있습니다. 끈 데이터는 해석도 하지 않습니다. 연결은 그대로라 다시 켜면 바로 나오고, 끈 것을 고장으로 알리지 않습니다.
+
+- 뷰어에서: iPhone 패널의 버튼 (웹, Qt) 이나 iPhone 화면의 `1` ~ `4` 와 Enter (터미널) — [뷰어 플러그인](#뷰어-플러그인) 참고.
+- 코드에서 (같은 머신이든 다른 머신이든):
+
+```cpp
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+
+using namespace srf_engine::msgs::rcl_interfaces;
+SetParametersRequest request;
+request.parameters.push_back({"enable_depth", srf_engine::parameter_value_message(true)});
+context.services().call<SetParametersRequest, SetParametersResponse>("sensor_stream/set_parameters", request);
+```
+
+`srf` 명령에는 아직 parameter 명령이 없습니다.
+
+### EKF 와 잇기
+
+node 는 **TF 를 내지 않습니다**. [srf-localization](https://github.com/dooboostore-robotics/srf-localization) 의 EKF 가 `imu/data` 를 읽어 `odom → base_footprint` 를 냅니다. robot_localization 에서 늘 하듯, 바퀴에서 속도를, IMU 에서 회전 속도를 받습니다:
+
+```cpp
+#include "srf_localization/nodes/ekf_node.hpp"
+
+std::vector<bool> wheels(15, false), gyro(15, false);
+wheels[6] = wheels[11] = true;  // vx, vyaw
+gyro[11] = true;                // vyaw
+srf_localization::EkfNode ekf(context, "ekf_filter_node",
+                              {{"odom0", std::string("odom")}, {"odom0_config", wheels}, {"imu0", std::string("imu/data")}, {"imu0_config", gyro}});
+```
+
+- EKF 에는 IMU 말고 움직임을 재는 것 (`odom0`) 이 있어야 합니다. 폰만으로는 위치가 나오지 않습니다.
+- `EkfNode` 는 IMU 의 z 축 회전 속도를 온 그대로 쓰고 `imu_link` 를 보지 않습니다. 폰의 z 축이 위를 보게 붙이세요 (폰의 어느 쪽이 z 인지는 아래처럼 확인 전입니다).
+- frame 을 보고 데이터를 쓰는 다른 곳에는 로봇에서 `imu_link` 까지의 고정 TF 가 필요합니다. 쓰는 쪽이 줍니다 (예: URDF 의 고정 관절).
+
+### 시각
+
+폰은 모든 데이터에 자기 시계의 시각을 찍습니다. node 는 지금까지 가장 빨리 온 IMU 메시지로 그 시각을 이 컴퓨터의 시계로 옮기고 (전송은 늦어지기만 하므로), 시계가 서로 어긋나는 것을 따라가도록 차이를 1초에 0.1 ms 까지 늘립니다. 영상은 케이블에서 더 오래 걸리므로 IMU 가 맞춘 차이를 쓰기만 하고, IMU 가 꺼졌거나 오지 않을 때만 직접 맞춥니다. 케이블의 가장 짧은 지연만큼은 남습니다.
+
+## 프로토콜
+
+폰 앱 → usbmuxd → [PeerTalk](https://github.com/rsms/peertalk) 프레임 → protobuf → srf topic
+
+앱에는 프로토콜 문서가 없습니다. 포트 · 프레임 · 메시지 필드는 앱의 ROS 2 드라이버 [sensorstream_driver](https://github.com/martijnhabers/sensorstream_driver) 의 소스를 읽어 알아냈고, 그 코드를 베끼지는 않았습니다.
+
+## 아는 것과 짐작한 것
+
+값은 온 그대로 넘깁니다. 오른쪽 칸은 자기 폰으로 확인하고 쓰세요.
+
+| | 앱의 ROS 2 드라이버 소스에서 확인 | 짐작이거나 모르는 것 |
+|---|---|---|
+| IMU | 가속도 · 각속도 · 방향 (x y z w) 이 따로 온다 | **단위**: rad/s 와 m/s² 로 봅니다. 그 드라이버가 값을 그대로 `sensor_msgs/Imu` 에 넣기 때문입니다. **중력**: 모릅니다. 폰을 가만히 두고 `diagnostics` 의 `acceleration` 이 약 9.8 이면 들어 있고 약 0 이면 빠져 있습니다. **축**: 모릅니다. 방향이 무엇을 기준으로 하는지도 모릅니다 |
+| 컬러 | 드라이버가 바이트를 JPEG 로 그대로, frame `color_image` 로 낸다 | 그림의 위쪽이 어디인지 |
+| 깊이 | 픽셀에 2 바이트, `16UC1` 로, 폰이 보낸 frame 이름으로 낸다 | **단위**: 밀리미터로 봅니다 (ROS 와 srf 의 `16UC1` 약속). little endian, 위 줄부터, 0 = 못 잼 |
+| 점구름 | `sensor_msgs/PointCloud2` 와 같은 필드 | 어떤 필드가 있는지, 단위 (미터), 축 |
+| 시계 | 메시지마다 나노초 시각 하나 | 언제부터 센 값인지, 센서가 모두 같은 시계를 쓰는지. IMU 의 시계와 안 맞는 영상에는 도착한 시각을 적습니다 |
+
+맞지 않는 것은 버립니다: 길이가 너비 × 높이 × 2 가 아닌 깊이, JPEG 가 아닌 컬러, 필드나 줄이 데이터와 안 맞는 점구름, 시각이 없는 메시지.
+
+## 뷰어 플러그인
+
+[srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어 (Qt, 터미널, 웹) 용 선택 패널로, 폰의 `diagnostics` 상태를 보여 줍니다: 레벨과 메시지, **데이터마다 초당 횟수, 도는 빠르기, 가속도**, 깨진 메시지 수, 값의 나이. 데이터마다 켜고 끄는 스위치도 있습니다 (node 의 `enable_*` parameter). 3초 동안 아무것도 오지 않으면 "no data" 로 표시합니다. 패널은 topic 과 parameter service 만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작합니다. 영상은 그리지 않습니다.
+
+| 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
+|---|---|---|---|
+| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (dock "iPhone") |
+| 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴, 키 `u` → "iPhone" 화면) |
+| 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (panel "iPhone") |
+
+각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받습니다: node 의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 node 이름 (기본값 `"sensor_stream"`)입니다. 웹 플러그인의 `configure()` 가 이 저장소의 `viz/web/www` (`plugins/iphone.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없습니다.
+
+각 라이브러리는 해당 srf-viz target (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`) 이 있을 때만 빌드됩니다. 앱 뷰어가 직접 `viz/` 를 추가합니다 — 여러 번 추가해도 안전합니다:
+
+```cmake
+add_subdirectory(<path>/iphone-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_viz)
+target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # 또는 iphone_srf::viz_qt · iphone_srf::viz_tui
+```
+
+이 저장소의 `CMakeLists.txt` 도 마지막에 `add_subdirectory(viz)` 가 있어서, srf-viz 가 드라이버보다 먼저 추가돼 있으면 플러그인을 빌드합니다. 예: srf-examples 의 `tests/rgbd-slam`.
+
+## 다른 앱 붙이기
+
+`nodes/sensor_stream/` 옆에 그 앱의 폴더를 만듭니다 — `include/iphone_srf/nodes/<앱>/`, `src/nodes/<앱>/`, `tests/<앱>/` — 그 안에 메시지 파서 (순수 함수) 와 node 를 둡니다. 연결은 `UsbPort`, 시각은 `ClockOffset` 을 node 가 들고 씁니다. 그리고 [지원 앱](#지원-앱) 표에 한 줄을 더합니다.
+
+## 디렉터리 구조
+
+```
+include/iphone_srf/  usb_port.hpp  clock_offset.hpp       앱과 상관없는 것
+                     nodes/sensor_stream/                 앱마다 폴더 하나: sensor_stream_node.hpp  sensor_stream_protocol.hpp
+src/                 같은 짜임
+tests/               test_usb_port.cpp  fake_usbmuxd.hpp  sensor_stream/
+viz/                 뷰어 플러그인: core/ qt/ tui/ web/ (+ web/www/plugins/iphone.js) — "뷰어 플러그인" 참고
+```
+
+## 라이선스
+
+MIT — [LICENSE](LICENSE) 참고.

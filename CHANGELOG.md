@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No version has been released yet.
+
+## [Unreleased]
+
+Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
+
+### Added
+
+- `iphone_srf::SensorStreamNode` (app: SensorStream by Martijn Habers): publishes the IMU (`imu/data`) and, when enabled, color (`color_image/compressed`), depth (`depth_image`) and the point cloud (`pointcloud`), and its health on `diagnostics`. Each topic can be switched at run time (`enable_*` through `<node>/set_parameters`). Publishes no TF. GPS is not read: srf-engine has no `NavSatFix` message.
+- `iphone_srf::sensor_stream`: pure parser of the app's protobuf messages, without libprotobuf; drops sizes that do not fit the data.
+- `UsbPort`: usbmuxd client for any app's port, on its own thread; reconnects after an unplug and says in words what is missing. `ClockOffset`: the phone's timestamps on this computer's clock.
+- One folder per supported app: `nodes/sensor_stream/`.
+- Viewer plugins for srf-viz (`viz/`): Qt `iphone_srf::viz_qt`, terminal `iphone_srf::viz_tui` and web `iphone_srf::viz_web` (`plugins/iphone.js`) — the state of the phone and a switch per topic; built only where the srf-viz targets exist.
+- One-step build: when srf-engine is not next to the repo, CMake fetches it from GitHub (`SRF_ENGINE_GIT_TAG`, default `main`).
+- Tests (`iphone_srf_tests`): USB port, clock, parser and node against a stand-in usbmuxd.

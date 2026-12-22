@@ -1,0 +1,208 @@
+#include <chrono>
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "../fake_usbmuxd.hpp"
+#include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
+#include "messages.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+#include "test_framework.hpp"
+
+namespace msgs = srf_engine::msgs;
+
+namespace {
+
+std::string big(std::size_t v) { return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8), static_cast<char>(v)}; }
+// PeerTalk frame with one message
+std::string frame(const std::string& message) { return big(1) + big(200) + big(0) + big(message.size() + 4) + big(message.size()) + message; }
+const std::string kHeartbeat = big(1) + big(201) + big(0) + big(0);
+
+struct Seen {
+  std::mutex mutex;
+  std::optional<msgs::Imu> imu;
+  std::map<std::string, msgs::Image> images;  // by topic
+  std::optional<msgs::PointCloud2> cloud;
+  std::string health;
+  std::map<std::string, std::string> values;
+};
+
+template <typename Ready>
+void wait_for(Seen& seen, const Ready& ready) {
+  for (int i = 0; i < 600; ++i) {
+    {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      if (ready()) return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
+// Subscribes to everything the node can publish, while it runs
+struct Watch {
+  Watch(srf_engine::Context& context, Seen& seen) {
+    auto& topics = context.topics();
+    imu = topics.subscribe<msgs::Imu>("imu/data", [&seen](const msgs::Imu& m) {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      seen.imu = m;
+    });
+    const auto keep = [&seen](const std::string& topic) {
+      return [&seen, topic](const msgs::Image& m) {
+        std::lock_guard<std::mutex> lock(seen.mutex);
+        seen.images[topic] = m;
+      };
+    };
+    color = topics.subscribe<msgs::Image>("color_image/compressed", keep("color"));
+    depth = topics.subscribe<msgs::Image>("depth_image", keep("depth"));
+    cloud = topics.subscribe<msgs::PointCloud2>("pointcloud", [&seen](const msgs::PointCloud2& m) {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      seen.cloud = m;
+    });
+    health = topics.subscribe<msgs::DiagnosticArray>("diagnostics", [&seen](const msgs::DiagnosticArray& m) {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      for (const auto& status : m.status) {
+        if (status.name != "iPhone") continue;
+        seen.health = status.message;
+        seen.values.clear();
+        for (const auto& entry : status.values) seen.values[entry.key] = entry.value;
+      }
+    });
+  }
+  srf_engine::Subscription<msgs::Imu> imu;
+  srf_engine::Subscription<msgs::Image> color, depth;
+  srf_engine::Subscription<msgs::PointCloud2> cloud;
+  srf_engine::Subscription<msgs::DiagnosticArray> health;
+};
+
+const std::string kEverything = kHeartbeat + frame(messages::imu()) + frame(messages::color()) + frame(messages::gps()) + frame(messages::depth()) +
+                                frame(messages::point_cloud()) + frame(messages::imu());
+
+}  // namespace
+
+SRF_TEST(sensor_stream_node_publishes_the_imu_and_nothing_else_by_default) {
+  FakeUsbmuxd usbmuxd(0, kEverything);
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  {
+    iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}});
+    wait_for(seen, [&] { return seen.imu && seen.health == "ok"; });
+  }
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK(seen.imu.has_value());
+  CHECK_EQ(std::string("ok"), seen.health);
+  CHECK(seen.images.empty());
+  CHECK(!seen.cloud);
+  CHECK_EQ(std::string("off"), seen.values["depth_rate"]);
+  if (!seen.imu) return;
+  CHECK_EQ(std::string("imu_link"), seen.imu->header.frame_id);
+  CHECK_NEAR(-1.5, seen.imu->angular_velocity.z, 1e-6);
+  CHECK(std::abs(seen.imu->header.stamp - context.now()) < 4.0);  // this computer's clock, not the phone's (5 s)
+}
+
+SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
+  FakeUsbmuxd usbmuxd(0, kEverything);
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  {
+    iphone_srf::SensorStreamNode node(context, "sensor_stream",
+                                      {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}, {"enable_imu", false},
+                                       {"enable_color", true}, {"enable_depth", true}, {"enable_pointcloud", true}});
+    wait_for(seen, [&] { return seen.images.size() == 2 && seen.cloud && seen.health == "ok"; });
+  }
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK_EQ(std::string("ok"), seen.health);
+  CHECK(!seen.imu);
+  CHECK_EQ(640U, seen.images["color"].width);
+  CHECK_EQ(4U, seen.images["depth"].width);
+  CHECK(std::abs(seen.images["depth"].header.stamp - context.now()) < 4.0);
+  CHECK(seen.cloud && seen.cloud->width == 2);
+  CHECK(seen.values["depth_rate"] != "off");
+  CHECK_EQ(std::string("off"), seen.values["imu_rate"]);
+}
+
+SRF_TEST(sensor_stream_node_switches_topics_while_it_runs) {
+  FakeUsbmuxd usbmuxd(0, frame(messages::imu()) + frame(messages::depth()), true);  // takes one connection only: a reconnect would stay silent
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}});
+  const auto enable = [&context](const std::string& name, bool on) {
+    using namespace msgs::rcl_interfaces;
+    SetParametersRequest request;
+    request.parameters.push_back({name, srf_engine::parameter_value_message(on)});
+    const auto response = context.services().call<SetParametersRequest, SetParametersResponse>("sensor_stream/set_parameters", request);
+    CHECK(response.results.size() == 1 && response.results[0].successful);
+  };
+  const auto quiet = [&seen] {  // nothing but diagnostics for 100 ms
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // what was on its way
+    {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      seen.imu.reset();
+      seen.images.clear();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::lock_guard<std::mutex> lock(seen.mutex);
+    return !seen.imu && seen.images.empty();
+  };
+  wait_for(seen, [&] { return seen.imu && seen.health == "ok"; });
+  enable("enable_imu", false);
+  CHECK(quiet());
+  wait_for(seen, [&] { return seen.health == "connected, everything is off"; });
+  {
+    std::lock_guard<std::mutex> lock(seen.mutex);
+    CHECK_EQ(std::string("connected, everything is off"), seen.health);
+    CHECK_EQ(std::string("off"), seen.values["imu_rate"]);
+  }
+  enable("enable_depth", true);
+  wait_for(seen, [&] { return seen.images.count("depth") == 1 && seen.health == "ok"; });
+  {
+    std::lock_guard<std::mutex> lock(seen.mutex);
+    CHECK(seen.images.count("depth") == 1);
+    CHECK_EQ(std::string("ok"), seen.health);
+    CHECK(!seen.imu);
+  }
+  enable("enable_depth", false);
+  CHECK(quiet());
+  enable("enable_imu", true);
+  wait_for(seen, [&] { return seen.imu.has_value(); });
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK(seen.imu.has_value());
+  CHECK(seen.images.empty());
+}
+
+SRF_TEST(sensor_stream_node_names_what_is_missing_and_counts_bad_messages) {
+  FakeUsbmuxd usbmuxd(0, frame(messages::imu()) + frame(messages::depth(4, 3, 48)));
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  {
+    iphone_srf::SensorStreamNode node(
+        context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}, {"enable_depth", true}});
+    wait_for(seen, [&] { return seen.values["bad_messages"] == "1" && seen.health.find("no depth data") != std::string::npos; });
+  }
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK_EQ(std::string("1"), seen.values["bad_messages"]);
+  CHECK(seen.health.find("no depth data") != std::string::npos);
+  CHECK(seen.images.empty());
+}
+
+SRF_TEST(sensor_stream_node_says_when_the_app_is_not_listening) {
+  FakeUsbmuxd usbmuxd(3);  // 3 = connection refused
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  {
+    iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}});
+    wait_for(seen, [&] { return seen.health.find("no app is listening on port 2345") != std::string::npos; });
+  }
+  CHECK(seen.health.find("no app is listening on port 2345") != std::string::npos);
+  CHECK(usbmuxd.connect_request.find("<integer>7</integer>") != std::string::npos);
+  CHECK(usbmuxd.connect_request.find("<integer>10505</integer>") != std::string::npos);  // port 2345 with its bytes swapped
+}

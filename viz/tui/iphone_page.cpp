@@ -1,0 +1,46 @@
+#include "tui/iphone_page.hpp"
+
+#include <utility>
+
+#include "core/iphone_report.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+#include "srf_viz/core/models/diagnostics/device_status.hpp"
+#include "srf_viz/tui/app.hpp"
+#include "srf_viz/tui/menus/toggle_item.hpp"
+
+namespace iphone_srf::viz {
+
+using namespace srf_engine::msgs::rcl_interfaces;
+
+IphonePage::IphonePage(const srf_viz::core::DeviceStatus& status, srf_viz::tui::App& app, std::string node)
+    : Menu("iPhone", Place::Main), status_(status), app_(app), node_(std::move(node)) {
+  int key = 0;
+  for (const auto& stream : kStreams) {
+    const auto on = [this, stream] {  // 상태는 다음 diagnostics (약 1 초) 에 돌아온다
+      const auto now = status_.current();
+      const std::string rate = now ? srf_viz::core::DeviceStatus::value(*now, stream.rate, "off") : "off";
+      return rate != "off";
+    };
+    add<srf_viz::tui::ToggleItem>(std::to_string(++key), stream.label, on, [this, stream](bool next) { enable(stream.parameter, stream.label, next); });
+  }
+}
+
+void IphonePage::enable(const std::string& parameter, const std::string& label, bool on) {
+  SetParametersRequest request;
+  request.parameters.push_back({parameter, srf_engine::parameter_value_message(on)});
+  const std::string what = label + (on ? " 켜기" : " 끄기");
+  app_.ui().run(what, app_.bus().call<SetParametersRequest, SetParametersResponse>(node_ + "/set_parameters", std::move(request)), lifetime_.guard(),
+                [this, what](const SetParametersResponse& response) {
+                  if (response.results.empty() || response.results[0].successful) return;
+                  app_.ui().toast(what + " 실패: " + response.results[0].reason, srf_viz::core::Tone::Error);
+                });
+}
+
+srf_viz::tui::Lines IphonePage::center_lines() {
+  const auto status = status_.current();
+  if (!status) return {{status_.name() + ": 데이터 없음 (3 초 동안 diagnostics 에 없다)", srf_viz::core::Tone::Dim}};
+  return IphoneReport(*status).lines();
+}
+
+}  // namespace iphone_srf::viz

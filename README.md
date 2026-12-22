@@ -1,0 +1,264 @@
+English · [한국어](README_KO.md)
+
+# iphone-srf
+
+iPhone driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: plug the phone in with a USB cable, start a sensor app on it, and its gyroscope and accelerometer arrive as `imu/data` — and, if you turn them on, its camera, depth and point cloud too. You need neither ROS 2 nor the app's own driver.
+
+## Supported apps
+
+| App | Made by | App Store | Node | State |
+|---|---|---|---|---|
+| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (free) | `iphone_srf::SensorStreamNode` | Works against a stand-in for the phone. **Not yet tried with a real iPhone.** |
+
+Do not mix it up with **Sensor-Stream** by Yerim Lab (id6783206955): a different app that does not work with this driver.
+
+Units, axes and gravity are not confirmed either — see [What is known and what is assumed](#what-is-known-and-what-is-assumed).
+
+It ships the layers you need on a robot:
+
+| Layer | Class | What it does |
+|---|---|---|
+| **Node** | `iphone_srf::SensorStreamNode` | **The one thing to create.** Reads the app's messages, publishes the data you enabled and its health. Configured through srf parameters. |
+| Message parser | `iphone_srf::sensor_stream` | Pure functions (no USB): the bytes of one app message in, one srf message out. Every size is checked. Unit-tested. |
+| USB port | `iphone_srf::UsbPort` | Any app: asks usbmuxd (the system's iPhone USB service) for the phone, opens the app's port on its own thread, reconnects after an unplug. |
+| Clock | `iphone_srf::ClockOffset` | Any app: maps the phone's timestamps onto this computer's clock. Unit-tested. |
+
+## On the phone
+
+1. Install the app, plug the phone in, unlock it and tap **Trust**.
+2. In the app, **Settings › Network › USB**. The port must be the node's `port` (2345).
+3. On the **Dashboard**, turn on the sensors you want.
+4. Tap **Start Streaming**, and keep the app open.
+
+(From the app's store page; menu names may differ between versions.)
+
+## Topics
+
+| Data | Topic (default) | Type | Frame | Rate | Phone | Published |
+|---|---|---|---|---|---|---|
+| IMU | `imu/data` | `Imu` | `imu_link` | as set in the app | any | **by default** |
+| Color camera | `color_image/compressed` | `Image`, encoding `jpeg` | `color_image` | up to 30 Hz | any | `enable_color` |
+| Depth | `depth_image` | `Image`, encoding `16UC1`, 256×192 | sent by the phone | up to 30 Hz | back camera: with LiDAR only (iPhone 12 Pro and later Pro models) | `enable_depth` |
+| Point cloud | `pointcloud` | `PointCloud2` | sent by the phone | not documented | not documented | `enable_pointcloud` |
+| GPS | — | — | — | — | — | not supported: srf-engine has no `NavSatFix` message yet |
+
+The topic names are those of the app's own ROS 2 driver; the rates and the depth size are from its store page. Everything can run at once: the IMU keeps its pace next to 30 Hz of color and depth (tested with the stand-in; a real cable is slower). Turn off what you do not use in the app as well, it only takes cable time.
+
+The covariances are left at zero (unknown); `orientation_covariance[0]` is -1 when the phone sends no orientation. No camera intrinsics are sent, so none are published.
+
+## Getting started
+
+Copy the blocks in order — no iPhone needed. Steps 3 to 6 and the CMake project of step 7 were run on Ubuntu 24.04 (GCC 13, CMake 3.28); macOS has not been tried yet.
+
+### 1. Prerequisites
+
+CMake 3.25 or newer, a C++20 compiler, git and zlib (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
+
+- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
+- **macOS** — the Xcode Command Line Tools and CMake. usbmuxd is part of the system.
+
+### 2. Get the source
+
+```bash
+git clone https://github.com/dooboostore-robotics/iphone-srf.git && cd iphone-srf
+```
+
+### 3. Configure
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+The driver needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine). If a checkout sits next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) it is used; otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`), so it needs network access.
+
+### 4. Build
+
+```bash
+cmake --build build -j 4
+```
+
+### 5. Test
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+You should see `100% tests passed, 0 tests failed out of 1` (`iphone_srf_tests`: USB port, clock, message parser, node).
+
+### 6. Try it
+
+```bash
+SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
+```
+
+This runs `SensorStreamNode` against a stand-in usbmuxd ([tests/fake_usbmuxd.hpp](tests/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, and says what to do when the app is not listening. You should see five `[ OK ] sensor_stream_node_…` lines and `all tests passed (5 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+
+### 7. Use it in your project
+
+With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf_engine::srf_engine`):
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_robot LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
+include(FetchContent)
+FetchContent_Declare(iphone_srf GIT_REPOSITORY https://github.com/dooboostore-robotics/iphone-srf.git GIT_TAG main GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(iphone_srf)
+
+add_executable(my_robot main.cpp)
+target_link_libraries(my_robot PRIVATE iphone_srf::iphone_srf)
+```
+
+Or add it as a git submodule next to srf-engine and use `add_subdirectory`, engine first (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does).
+
+`GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds. The code to create the node is in the next section.
+
+### 8. Troubleshooting
+
+The node says what is wrong in the log and on `diagnostics` (and so in the viewer panel):
+
+| Message | What to do |
+|---|---|
+| `usbmuxd is not running - …` | No iPhone is plugged in, or (Linux) the `usbmuxd` package is missing. |
+| `no iPhone on USB - …` | Unlock the phone and tap Trust. Use a data cable, not a charge-only one. |
+| `no app is listening on port 2345 of the iPhone - …` | Open the app, choose USB and tap Start Streaming. The port in the app and the `port` parameter must be the same. |
+| `connected, but no imu data - …` (or color, depth, pointcloud) | Turn that sensor on in the app's Dashboard, or [switch it off](#switching-topics-on-and-off) in the node. |
+| `connected, everything is off` | Not a fault: all topics are switched off in the node. |
+| `messages with an unexpected form are dropped (bad_messages)` | The app sends something this driver does not expect, for example depth with other than 2 bytes a pixel. Please open an issue with the app version and the iPhone model. |
+| `the app closed the connection or sent nothing for 3 s` | Check that the app is still open and streaming and that the cable is in. The node tries again every second. |
+| `unknown data on the app's port` | Another app listens on this port. |
+| `usbmuxd closed the connection` | Unplug the phone and plug it in again. |
+
+Building:
+
+- **`CMake 3.25 or higher is required`** — your CMake is too old (Ubuntu 22.04 ships 3.22). Install a newer one from [Kitware's APT repository](https://apt.kitware.com/).
+- **The first configure hangs or fails at `srf_engine`** — it is cloning srf-engine from GitHub. Check the network, or clone it yourself next to this repo and configure again.
+
+## Use it in your srf project
+
+Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the node:
+
+```cpp
+#include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
+
+iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until it is destroyed
+
+// or with depth as well:
+iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", true}});
+```
+
+| Node parameter | Default | Meaning |
+|---|---|---|
+| `enable_imu` | `true` | Publish the IMU. Changeable at run time |
+| `enable_color` / `enable_depth` / `enable_pointcloud` | `false` | Publish the color camera / depth / point cloud. Changeable at run time |
+| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` | see [Topics](#topics) | Topic names (read-only) |
+| `imu_frame` | `imu_link` | Frame of the IMU (read-only) |
+| `port` | `2345` | The app's USB port (read-only) |
+| `usbmuxd_socket` | `/var/run/usbmuxd` | Where usbmuxd listens, the same on Linux and macOS (read-only) |
+| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long the status is a warning. Changeable at run time |
+| `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
+
+The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, or `off`), bad_messages, sample_age (s), angular_speed (°/s), acceleration (the length of the vector).
+
+With several phones plugged in, the first one usbmuxd lists is used.
+
+### Switching topics on and off
+
+Each topic can be switched while the node runs, through its standard parameter service `<node>/set_parameters`. Data that is off is not decoded either. The connection stays, so data that is switched on again comes at once, and nothing is reported as a fault.
+
+- In a viewer: the buttons of the iPhone panel (web, Qt) or `1` to `4` and Enter on the iPhone screen (terminal) — see [Viewer plugins](#viewer-plugins).
+- From code, on the same machine or another one:
+
+```cpp
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+
+using namespace srf_engine::msgs::rcl_interfaces;
+SetParametersRequest request;
+request.parameters.push_back({"enable_depth", srf_engine::parameter_value_message(true)});
+context.services().call<SetParametersRequest, SetParametersResponse>("sensor_stream/set_parameters", request);
+```
+
+The `srf` command has no parameter command yet.
+
+### With an EKF
+
+The node publishes **no TF**. The EKF of [srf-localization](https://github.com/dooboostore-robotics/srf-localization) reads `imu/data` and publishes `odom → base_footprint`. As usual with robot_localization, the wheels give the speeds and the IMU the turn rate:
+
+```cpp
+#include "srf_localization/nodes/ekf_node.hpp"
+
+std::vector<bool> wheels(15, false), gyro(15, false);
+wheels[6] = wheels[11] = true;  // vx, vyaw
+gyro[11] = true;                // vyaw
+srf_localization::EkfNode ekf(context, "ekf_filter_node",
+                              {{"odom0", std::string("odom")}, {"odom0_config", wheels}, {"imu0", std::string("imu/data")}, {"imu0_config", gyro}});
+```
+
+- The EKF needs something that measures motion next to the IMU (`odom0`): a phone alone gives no position.
+- `EkfNode` uses the turn rate about the IMU's z axis as it comes and does not look at `imu_link`. Fix the phone so that its z axis points up (which way that is on the phone is still to be checked, see below).
+- Everything else that uses the data by its frame needs the fixed transform from the robot to `imu_link`. It is yours to give, for example as a fixed joint in the URDF.
+
+### Time stamps
+
+The phone stamps everything with its own clock. The node maps that onto this computer's clock with the fastest IMU messages it has seen (transfer only ever adds delay) and lets the offset creep up by 0.1 ms per second to follow clock drift. Images take longer on the cable, so they use the IMU's offset and set it only when the IMU is off or silent. What is left in is the shortest delay on the cable.
+
+## Protocol
+
+phone app → usbmuxd → [PeerTalk](https://github.com/rsms/peertalk) frames → protobuf → srf topics
+
+The app has no protocol document. The port, the framing and the message fields were learned by reading the source of its ROS 2 driver, [sensorstream_driver](https://github.com/martijnhabers/sensorstream_driver); no code was copied from it.
+
+## What is known and what is assumed
+
+Values are passed on as they come. Check the right-hand column with your phone before you rely on it.
+
+| | From the source of the app's ROS 2 driver | Assumed, or not known |
+|---|---|---|
+| IMU | Acceleration, angular velocity and orientation (x y z w) are separate fields | **Units**: taken to be rad/s and m/s², because that driver copies them into `sensor_msgs/Imu` unchanged. **Gravity**: not known. With the phone at rest, `acceleration` in `diagnostics` is about 9.8 if it is included and about 0 if not. **Axes**: not known, nor what the orientation is relative to |
+| Color | The driver passes the bytes on as JPEG, in the frame `color_image` | Which way up the picture is |
+| Depth | 2 bytes a pixel, published as `16UC1`, in the frame the phone names | **Unit**: taken to be millimetres, as ROS and srf expect of `16UC1`. Little endian, rows from the top. 0 = no measurement |
+| Point cloud | The same fields as `sensor_msgs/PointCloud2` | Which fields it has, unit (metres) and axes |
+| Clock | One timestamp per message, in nanoseconds | What it counts from, and that all sensors use the same clock. An image whose stamp does not fit the IMU's clock gets its arrival time |
+
+This driver drops what does not fit: depth whose length is not width × height × 2, color that is not a JPEG, points whose fields or rows do not fit the data, and messages without a timestamp.
+
+## Viewer plugins
+
+Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the phone's `diagnostics` status: level and message, **the rate of each kind of data, turning speed, acceleration**, bad messages, sample age — with an on/off switch for each kind of data (the node's `enable_*` parameters). "no data" when nothing arrived for 3 s. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. They do not draw the pictures.
+
+| Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
+|---|---|---|---|
+| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (dock "iPhone") |
+| Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `u` → "iPhone" screen) |
+| Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (panel "iPhone") |
+
+Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The web plugin's `configure()` adds this repo's `viz/web/www` (holding `plugins/iphone.js`) to the gateway's static folders, so the app needs no copy of the JS.
+
+Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). An app viewer adds `viz/` itself — adding it more than once is safe:
+
+```cmake
+add_subdirectory(<path>/iphone-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_viz)
+target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # or iphone_srf::viz_qt · iphone_srf::viz_tui
+```
+
+This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which builds the plugins when srf-viz was added before the driver. Example: srf-examples' `tests/rgbd-slam`.
+
+## Adding another app
+
+Give it its own folder next to `nodes/sensor_stream/` — `include/iphone_srf/nodes/<app>/`, `src/nodes/<app>/`, `tests/<app>/` — with a parser of its messages (pure functions) and a node. Let the node hold a `UsbPort` for the connection and a `ClockOffset` for the stamps. Then add a line to [Supported apps](#supported-apps).
+
+## Layout
+
+```
+include/iphone_srf/  usb_port.hpp  clock_offset.hpp       any app
+                     nodes/sensor_stream/                 one folder per app: sensor_stream_node.hpp  sensor_stream_protocol.hpp
+src/                 the same
+tests/               test_usb_port.cpp  fake_usbmuxd.hpp  sensor_stream/
+viz/                 viewer plugins: core/ qt/ tui/ web/ (+ web/www/plugins/iphone.js) — see "Viewer plugins"
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
