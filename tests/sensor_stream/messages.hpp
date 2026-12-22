@@ -33,6 +33,7 @@ inline std::string point_cloud(std::uint64_t width = 2, std::uint64_t z_offset =
                       point_field("z", z_offset) + number(7, 12) + number(8, 24) + bytes(9, std::string(size, '\x01')) + number(10, 1));
 }
 
-inline std::string gps() { return bytes(4, number(1, kStamp)); }
+// 45.5 N, 10.25 W, 120 m; σ 3 m across, 6 m up
+inline std::string fix() { return gps(kStamp, {45.5, -10.25, 120.0}, {3.0, 6.0}); }
 
 }  // namespace messages

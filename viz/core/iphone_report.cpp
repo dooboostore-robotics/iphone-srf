@@ -42,7 +42,21 @@ srf_viz::core::Lines IphoneReport::lines() const {
   const std::string bad = get("bad_messages");
   lines.push_back({row("깨진 메시지") + bad, bad == "0" || bad == "-" ? Tone::Good : Tone::Warn, true});
   lines.push_back({row("값 나이") + get("sample_age") + " s · 연결 " + get("connected"), Tone::Dim});
+  if (const std::string clock = get("clock_offset"); clock != "-") lines.push_back({row("시계 차이") + clock + " s", Tone::Dim});
   return lines;
+}
+
+std::string value(const srf_engine::msgs::DiagnosticStatus& status, const char* key, const char* fallback) {
+  return srf_viz::core::DeviceStatus::value(status, key, fallback);
+}
+
+std::string trouble(const std::optional<srf_engine::msgs::DiagnosticStatus>& status, const std::string& name, const std::string& node) {
+  if (!status) return name + " 값이 오지 않는다 — 고른 로봇에 " + node + " 노드가 켜져 있는지 본다";
+  const auto get = [&status](const char* key) { return srf_viz::core::DeviceStatus::value(*status, key); };
+  if (get("connected") != "true") return name + " 연결 안 됨 — " + status->message;
+  const std::string rate = get("imu_rate");
+  if (rate == "off") return "IMU 가 꺼져 있다 — 오른쪽 iPhone 패널의 imu 단추로 켠다";
+  return rate == "-" || rate == "0.0" ? status->message : "";
 }
 
 }  // namespace iphone_srf::viz

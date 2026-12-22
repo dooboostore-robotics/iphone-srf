@@ -40,6 +40,7 @@ struct Seen {
   std::optional<msgs::Imu> imu;
   std::map<std::string, msgs::Image> images;  // by topic
   std::optional<msgs::PointCloud2> cloud;
+  std::optional<msgs::NavSatFix> gps;
   std::string health;            // the latest
   std::set<std::string> healths;  // all so far
   std::map<std::string, std::string> values;
@@ -78,6 +79,10 @@ struct Watch {
       std::lock_guard<std::mutex> lock(seen.mutex);
       seen.cloud = m;
     });
+    gps = topics.subscribe<msgs::NavSatFix>("gps/fix", [&seen](const msgs::NavSatFix& m) {
+      std::lock_guard<std::mutex> lock(seen.mutex);
+      seen.gps = m;
+    });
     health = topics.subscribe<msgs::DiagnosticArray>("diagnostics", [&seen](const msgs::DiagnosticArray& m) {
       std::lock_guard<std::mutex> lock(seen.mutex);
       for (const auto& status : m.status) {
@@ -92,10 +97,11 @@ struct Watch {
   srf_engine::Subscription<msgs::Imu> imu;
   srf_engine::Subscription<msgs::Image> color, depth;
   srf_engine::Subscription<msgs::PointCloud2> cloud;
+  srf_engine::Subscription<msgs::NavSatFix> gps;
   srf_engine::Subscription<msgs::DiagnosticArray> health;
 };
 
-const std::string kEverything = kHeartbeat + frame(messages::imu()) + frame(messages::color()) + frame(messages::gps()) + frame(messages::depth()) +
+const std::string kEverything = kHeartbeat + frame(messages::imu()) + frame(messages::color()) + frame(messages::fix()) + frame(messages::depth()) +
                                 frame(messages::point_cloud()) + frame(messages::imu());
 
 }  // namespace
@@ -112,6 +118,8 @@ SRF_TEST(sensor_stream_node_publishes_the_imu_and_nothing_else_by_default) {
   std::lock_guard<std::mutex> lock(seen.mutex);
   CHECK(seen.images.empty());
   CHECK(!seen.cloud);
+  CHECK(!seen.gps);  // where somebody is goes out only when asked for
+  CHECK_EQ(std::string("off"), seen.values["gps_rate"]);
   if (!seen.imu) return;
   CHECK_EQ(std::string("imu_link"), seen.imu->header.frame_id);
   CHECK_NEAR(-1.5, seen.imu->angular_velocity.z, 1e-6);
@@ -126,9 +134,9 @@ SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
   {
     iphone_srf::SensorStreamNode node(context, "sensor_stream",
                                       {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}, {"enable_imu", false},
-                                       {"enable_color", true}, {"enable_depth", true}, {"enable_pointcloud", true}});
+                                       {"enable_color", true}, {"enable_depth", true}, {"enable_pointcloud", true}, {"enable_gps", true}});
     CHECK(wait_for(seen, [&] {
-      return seen.images.size() == 2 && seen.cloud && seen.health == "ok" && seen.values["imu_rate"] == "off" && seen.values["depth_rate"] != "off";
+      return seen.images.size() == 2 && seen.cloud && seen.gps && seen.health == "ok" && seen.values["imu_rate"] == "off" && seen.values["depth_rate"] != "off";
     }));
   }
   std::lock_guard<std::mutex> lock(seen.mutex);
@@ -137,6 +145,7 @@ SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
   CHECK_EQ(4U, seen.images["depth"].width);
   CHECK(std::abs(seen.images["depth"].header.stamp - context.now()) < 60.0);
   CHECK(seen.cloud && seen.cloud->width == 2);
+  CHECK(seen.gps && seen.gps->latitude == 45.5 && std::abs(seen.gps->header.stamp - context.now()) < 60.0);
 }
 
 SRF_TEST(sensor_stream_node_switches_topics_while_it_runs) {

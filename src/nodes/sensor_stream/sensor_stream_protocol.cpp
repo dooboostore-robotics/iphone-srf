@@ -1,6 +1,9 @@
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
 
+#include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -140,6 +143,7 @@ std::optional<Data> kind_of(const std::uint8_t* data, std::size_t size) {
     case 1: return Data::Imu;
     case 2: return Data::Color;
     case 3: return Data::Depth;
+    case 4: return Data::Gps;
     case 5: return Data::PointCloud;
     default: return std::nullopt;
   }
@@ -218,6 +222,45 @@ std::optional<msgs::PointCloud2> parse_point_cloud(const std::uint8_t* data, std
     return true;
   });
   return whole && cloud.header.stamp > 0.0 && fits(cloud) ? std::optional(std::move(cloud)) : std::nullopt;
+}
+
+std::optional<msgs::NavSatFix> parse_gps(const std::uint8_t* data, std::size_t size) {
+  msgs::NavSatFix fix;
+  fix.status.status = msgs::NavSatStatus::STATUS_FIX;  // = 0, which proto3 leaves out
+  std::vector<double> covariance;
+  std::uint64_t type = 0;
+  const bool whole = for_each_field_of(4, data, size, [&](std::uint64_t field, std::uint64_t value, const std::uint8_t* body, std::size_t length) {
+    switch (field) {
+      case 1: if (body == nullptr) fix.header.stamp = seconds(value); return true;
+      case 2: if (body != nullptr) fix.header.frame_id = text(body, length); return true;
+      case 3:
+        return body == nullptr || for_each_field(body, length, [&fix](std::uint64_t part, std::uint64_t number, const std::uint8_t* inner, std::size_t) {
+          if (inner != nullptr) return true;
+          if (part == 1) fix.status.status = static_cast<std::int8_t>(number);  // negative numbers come as 64 bits
+          if (part == 2) fix.status.service = static_cast<std::uint16_t>(number);
+          return true;
+        });
+      case 4: if (body == nullptr) fix.latitude = std::bit_cast<double>(value); return true;
+      case 5: if (body == nullptr) fix.longitude = std::bit_cast<double>(value); return true;
+      case 6: if (body == nullptr) fix.altitude = std::bit_cast<double>(value); return true;
+      case 7:  // all in one piece, or one by one
+        if (body == nullptr) {
+          covariance.push_back(std::bit_cast<double>(value));
+        } else {
+          for (std::size_t at = 0; at + 8 <= length; at += 8) std::memcpy(&covariance.emplace_back(), body + at, 8);
+        }
+        return covariance.size() <= fix.position_covariance.size();
+      case 8: if (body == nullptr) type = value; return true;
+      default: return true;
+    }
+  });
+  if (!whole || fix.header.stamp <= 0.0 || !(std::abs(fix.latitude) <= 90.0) || !(std::abs(fix.longitude) <= 180.0)) return std::nullopt;
+  const auto usable = [](double v) { return std::isfinite(v); };
+  if (covariance.size() == fix.position_covariance.size() && std::all_of(covariance.begin(), covariance.end(), usable) && type <= msgs::NavSatFix::COVARIANCE_TYPE_KNOWN) {
+    std::copy(covariance.begin(), covariance.end(), fix.position_covariance.begin());
+    fix.position_covariance_type = static_cast<std::uint8_t>(type);
+  }
+  return fix;
 }
 
 }  // namespace iphone_srf::sensor_stream

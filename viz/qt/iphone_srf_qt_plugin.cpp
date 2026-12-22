@@ -1,76 +1,149 @@
 #include "iphone_srf_qt_plugin.hpp"
 
 #include <QDockWidget>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPixmap>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <QWidget>
 
-#include <array>
 #include <chrono>
-#include <map>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <mutex>
+#include <numbers>
 #include <optional>
+#include <utility>
+#include <vector>
 
+#include "core/iphone_report.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
+#include "srf_viz/qt/attitude_view.hpp"
+#include "srf_viz/qt/time_chart.hpp"
+#include "srf_viz/qt/topic_picker.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 
 namespace iphone_srf::viz {
+
+using srf_viz::qt::TimeChartView;
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr auto kNoData = std::chrono::seconds(3);
+constexpr double kDegrees = 180.0 / std::numbers::pi;
+enum Cell : std::size_t { kAcceleration, kTurning, kOrientation, kRate, kGpsError };
 
-struct Stream {
-  const char* rate;       // in diagnostics ("off" when switched off)
-  const char* parameter;  // of the node
-  const char* label;
-};
-constexpr std::array<Stream, 4> kStreams{{{"imu_rate", "enable_imu", "imu"},
-                                          {"color_rate", "enable_color", "color"},
-                                          {"depth_rate", "enable_depth", "depth"},
-                                          {"pointcloud_rate", "enable_pointcloud", "point cloud"}}};
-
-QString value(const std::map<std::string, std::string>& values, const std::string& key) {
-  const auto found = values.find(key);
-  return found == values.end() ? QString("-") : QString::fromStdString(found->second);
+QLabel* add_row(QGridLayout& grid, QWidget* panel, const char* label) {
+  const int row = grid.rowCount();
+  grid.addWidget(new QLabel(label, panel), row, 0);
+  auto* value = new QLabel("-", panel);
+  value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  value->setWordWrap(true);
+  grid.addWidget(value, row, 1);
+  return value;
 }
 
 const char* level_color(int level) { return level <= 0 ? "#54d18c" : level == 1 ? "#ffb36b" : "#ff6b6b"; }
 
 }  // namespace
 
-// Written by the subscription callback (engine thread), read by the Qt timer.
+// Written by the subscription callbacks (engine threads), read by the Qt timers.
 struct IphoneQtPlugin::State {
   std::mutex mutex;
   std::optional<srf_engine::msgs::DiagnosticStatus> status;
   Clock::time_point at{};
+  std::optional<srf_engine::msgs::Quaternion> orientation;
+  std::optional<srf_engine::msgs::NavSatFix> fix;
+  Clock::time_point fix_at{};
+  std::vector<std::uint8_t> jpeg;  // the newest one not shown yet
+  std::shared_ptr<srf_viz::core::TimeChart> chart = std::make_shared<srf_viz::core::TimeChart>();
+
+  State() {
+    using srf_viz::core::axis_lines;
+    std::vector<srf_viz::core::TimeChartLine> rates;
+    for (const auto& stream : kStreams) rates.push_back({stream.label, stream.color});
+    chart->add_cell({.title = "가속도", .unit = "m/s²", .lines = axis_lines(), .min_range = 2.0});
+    chart->add_cell({.title = "도는 빠르기", .unit = "°/s", .lines = axis_lines(), .min_range = 10.0, .digits = 1});
+    chart->add_cell({.title = "방향", .unit = "°", .lines = axis_lines("roll", "pitch", "yaw"), .min_range = 10.0, .wrap = 360.0, .digits = 1});
+    chart->add_cell({.title = "초당 횟수", .unit = "Hz", .lines = std::move(rates), .gap = 3.0, .min_range = 10.0, .floor = 0.0, .digits = 1});
+    chart->add_cell({.title = "GPS 오차 (σ)", .unit = "m", .lines = {{"옆으로", 0xcdd6e4}, {"위로", 0xf0b35a}}, .gap = 5.0, .min_range = 5.0, .floor = 0.0, .digits = 1, .optional = true});
+  }
+  std::optional<srf_engine::msgs::DiagnosticStatus> current() {  // not older than 3 s
+    std::lock_guard<std::mutex> lock(mutex);
+    return status && Clock::now() - at <= kNoData ? status : std::nullopt;
+  }
+  void forget() {
+    std::lock_guard<std::mutex> lock(mutex);
+    status.reset();
+    orientation.reset();
+    fix.reset();
+    chart->clear();
+  }
+  void on_status(double stamp, const srf_engine::msgs::DiagnosticStatus& next) {
+    std::vector<double> rates;
+    for (const auto& stream : kStreams) {
+      const std::string rate = value(next, stream.rate, "off");
+      rates.push_back(rate == "off" ? std::numeric_limits<double>::quiet_NaN() : std::atof(rate.c_str()));
+    }
+    chart->push(kRate, stamp, std::move(rates), TimeChartView::now());
+    std::lock_guard<std::mutex> lock(mutex);
+    status = next;
+    at = Clock::now();
+  }
+  void on_imu(const srf_engine::msgs::Imu& imu) {
+    if (!current()) return;  // another device of this robot may use the same topic
+    const double stamp = imu.header.stamp, wall = TimeChartView::now();
+    const auto &a = imu.linear_acceleration, &w = imu.angular_velocity;
+    const bool known = imu.orientation_covariance[0] >= 0.0;  // -1 = the phone gives no orientation
+    chart->push(kAcceleration, stamp, {a.x, a.y, a.z}, wall);
+    chart->push(kTurning, stamp, {w.x * kDegrees, w.y * kDegrees, w.z * kDegrees}, wall);
+    const auto rpy = srf_engine::math::to_rpy(imu.orientation);
+    chart->push(kOrientation, stamp, known ? std::vector{rpy.roll * kDegrees, rpy.pitch * kDegrees, rpy.yaw * kDegrees} : std::vector<double>{}, wall);
+    std::lock_guard<std::mutex> lock(mutex);
+    orientation = known ? std::optional(imu.orientation) : std::nullopt;
+  }
+  void on_fix(const srf_engine::msgs::NavSatFix& next) {
+    if (!current()) return;
+    const auto& c = next.position_covariance;
+    chart->push(kGpsError, next.header.stamp, next.position_covariance_type == 0 ? std::vector<double>{} : std::vector{std::sqrt((c[0] + c[4]) / 2.0), std::sqrt(c[8])}, TimeChartView::now());
+    std::lock_guard<std::mutex> lock(mutex);
+    fix = next;
+    fix_at = Clock::now();
+  }
+  QString place() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!fix || Clock::now() - fix_at > std::chrono::seconds(5)) return "-";
+    if (fix->status.status < 0) return "no fix";
+    return QString("%1, %2").arg(fix->latitude, 0, 'f', 6).arg(fix->longitude, 0, 'f', 6) + (std::isfinite(fix->altitude) ? QString(" · %1 m").arg(fix->altitude, 0, 'f', 1) : QString());
+  }
 };
 
-IphoneQtPlugin::IphoneQtPlugin(std::string status_name, std::string node)
+IphoneQtPlugin::IphoneQtPlugin(std::string status_name, std::string node, std::string imu_topic, std::string gps_topic, std::string color_topic)
     : VizPlugin({"iphone", "iPhone", "1.0", {"diagnostics"}}),
       status_name_(std::move(status_name)),
       node_(std::move(node)),
+      imu_topic_(std::move(imu_topic)),
+      gps_topic_(std::move(gps_topic)),
+      color_topic_(std::move(color_topic)),
       state_(std::make_shared<State>()) {}
 
 void IphoneQtPlugin::toggle(std::size_t stream) {
-  bool on = false;
-  {
-    std::lock_guard<std::mutex> lock(state_->mutex);
-    if (state_->status)
-      for (const auto& entry : state_->status->values)
-        if (entry.key == kStreams[stream].rate) on = entry.value != "off";
-  }
+  const auto status = state_->current();
+  const bool on = status && value(*status, kStreams[stream].rate, "off") != "off";
   std::string error;
   const bool ok = host_->model().set_parameters(node_, {{kStreams[stream].parameter, srf_engine::ParamValue{!on}}}, error);
   host_->window().statusBar()->showMessage(
-      QString("%1: %2").arg(kStreams[stream].parameter, ok ? QString(!on ? "on" : "off") : QString::fromStdString(error)), 4000);
+      QString("%1: %2").arg(kStreams[stream].panel, ok ? QString(!on ? "on" : "off") : QString::fromStdString(error)), 4000);
 }
 
 void IphoneQtPlugin::initialize(srf_viz::qt::VizHost& host) {
@@ -80,15 +153,45 @@ void IphoneQtPlugin::initialize(srf_viz::qt::VizHost& host) {
       [state = state_, name = status_name_, model = &host.model()](const srf_engine::msgs::DiagnosticArray& array) {
         if (!model->from_focus()) return;  // 로봇 여럿: 창 아래 "보는 로봇" 의 보드 · 장치만
         for (const auto& status : array.status) {
-          if (status.name != name) continue;
-          std::lock_guard<std::mutex> lock(state->mutex);
-          state->status = status;
-          state->at = Clock::now();
+          if (status.name == name) state->on_status(array.header.stamp, status);
         }
       },
       srf_engine::QOS_DEFAULT);
+  add_dock();
+  add_tab();
+  listen_imu(imu_picker_->topic().toStdString());
+  listen_gps(gps_picker_->topic().toStdString());
+  timer_ = new QTimer(dock_);
+  QObject::connect(timer_, &QTimer::timeout, dock_, [this] { refresh(); });
+  timer_->start(200);
+  tab_timer_ = new QTimer(tab_);
+  QObject::connect(tab_timer_, &QTimer::timeout, tab_, [this] { refresh_tab(); });
+  tab_timer_->start(50);
+  refresh();
+}
 
-  dock_ = new QDockWidget("iPhone", &host.window());
+void IphoneQtPlugin::listen_imu(const std::string& topic) {
+  imu_.cancel();
+  imu_ = host_->model().node().subscribe<srf_engine::msgs::Imu>(
+      topic,
+      [state = state_, model = &host_->model()](const srf_engine::msgs::Imu& message) {
+        if (model->from_focus()) state->on_imu(message);
+      },
+      srf_engine::QOS_SENSOR_DATA);
+}
+
+void IphoneQtPlugin::listen_gps(const std::string& topic) {
+  gps_.cancel();
+  gps_ = host_->model().node().subscribe<srf_engine::msgs::NavSatFix>(
+      topic,
+      [state = state_, model = &host_->model()](const srf_engine::msgs::NavSatFix& message) {
+        if (model->from_focus()) state->on_fix(message);
+      },
+      srf_engine::QOS_SENSOR_DATA);
+}
+
+void IphoneQtPlugin::add_dock() {
+  dock_ = new QDockWidget("iPhone", &host_->window());
   dock_->setObjectName("iphoneDock");
   dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
   dock_->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetClosable);
@@ -97,74 +200,159 @@ void IphoneQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   grid->setContentsMargins(8, 8, 8, 8);
   grid->setHorizontalSpacing(8);
   grid->setVerticalSpacing(3);
-  const auto add_row = [&](const char* label, QLabel*& target) {
-    const int row = grid->rowCount();
-    grid->addWidget(new QLabel(label, panel), row, 0);
-    target = new QLabel("-", panel);
-    target->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    grid->addWidget(target, row, 1);
-  };
-  add_row("status", status_);
-  for (std::size_t i = 0; i < kStreams.size(); ++i) add_row(kStreams[i].label, rates_[i]);
-  add_row("turning", turning_);
-  add_row("acceleration", acceleration_);
-  add_row("bad messages", bad_);
-  add_row("sample age", age_);
+  status_ = add_row(*grid, panel, "status");
+  for (std::size_t i = 0; i < kStreams.size(); ++i) rates_[i] = add_row(*grid, panel, kStreams[i].panel);
+  turning_ = add_row(*grid, panel, "turning");
+  acceleration_ = add_row(*grid, panel, "acceleration");
+  bad_ = add_row(*grid, panel, "bad messages");
+  age_ = add_row(*grid, panel, "sample age");
+  clock_ = add_row(*grid, panel, "clock offset");
+  position_ = add_row(*grid, panel, "position");
+  imu_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {"imu topic", "sensor_msgs/Imu", QString::fromStdString(imu_topic_), "iphone.imu"}, panel);
+  QObject::connect(imu_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) { state_->chart->clear(); listen_imu(topic.toStdString()); });
+  grid->addWidget(imu_picker_, grid->rowCount(), 0, 1, 2);
+  gps_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {"gps topic", "sensor_msgs/NavSatFix", QString::fromStdString(gps_topic_), "iphone.gps"}, panel);
+  QObject::connect(gps_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) { state_->chart->clear(); listen_gps(topic.toStdString()); });
+  grid->addWidget(gps_picker_, grid->rowCount(), 0, 1, 2);
+  color_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {"color topic", "sensor_msgs/Image", QString::fromStdString(color_topic_), "iphone.color"}, panel);
+  QObject::connect(color_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) {
+    (void)topic;
+    color_.cancel();
+    receiving_ = false;  // refresh_tab() starts again
+  });
+  grid->addWidget(color_picker_, grid->rowCount(), 0, 1, 2);
   // Topics on/off: the node's parameters; the state comes back with the next diagnostics (~1 s)
-  auto* buttons = new QHBoxLayout;
+  auto* buttons = new QGridLayout;
   for (std::size_t i = 0; i < kStreams.size(); ++i) {
-    buttons_[i] = new QPushButton(kStreams[i].label, panel);
+    buttons_[i] = new QPushButton(kStreams[i].panel, panel);
     buttons_[i]->setToolTip(QString("%1 parameter %2").arg(QString::fromStdString(node_), kStreams[i].parameter));
     QObject::connect(buttons_[i], &QPushButton::clicked, dock_, [this, i] { toggle(i); });
-    buttons->addWidget(buttons_[i]);
+    buttons->addWidget(buttons_[i], static_cast<int>(i) / 3, static_cast<int>(i) % 3);  // all in one row would widen the dock
   }
   grid->addLayout(buttons, grid->rowCount(), 0, 1, 2);
   grid->setColumnStretch(1, 1);
   grid->setRowStretch(grid->rowCount(), 1);  // rows at the top, not spread over the dock
   dock_->setWidget(panel);
-  host.add_dock(dock_, Qt::RightDockWidgetArea);
+  host_->add_dock(dock_, Qt::RightDockWidgetArea);
+}
 
-  timer_ = new QTimer(dock_);
-  QObject::connect(timer_, &QTimer::timeout, dock_, [this] { refresh(); });
-  timer_->start(200);
-  refresh();
+void IphoneQtPlugin::add_tab() {
+  tab_ = new QWidget;
+  auto* column = new QVBoxLayout(tab_);
+  column->setContentsMargins(0, 0, 0, 0);
+  column->setSpacing(0);
+  auto* bar = new QFrame(tab_);
+  bar->setObjectName("deviceBar");
+  bar->setStyleSheet("#deviceBar { background: #121821; border-bottom: 1px solid #263041; } #deviceBar QLabel { background: transparent; color: #8e9bb0; font-size: 12px; }");
+  auto* tools = new QHBoxLayout(bar);
+  tools->setContentsMargins(12, 6, 12, 6);
+  tools->setSpacing(14);
+  auto* title = new QLabel("<b style='color:#e8eef8'>iPhone</b>", bar);
+  now_ = new QLabel(bar);
+  now_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  tools->addWidget(title);
+  tools->addWidget(now_, 1);
+  auto* content = new QHBoxLayout;
+  content->setContentsMargins(0, 0, 0, 0);
+  content->setSpacing(0);
+  chart_ = new TimeChartView(state_->chart, tab_);
+  tools->addWidget(chart_->controls());
+  content->addWidget(chart_, 1);
+  auto* side = new QWidget(tab_);
+  side->setFixedWidth(260);
+  auto* pictures = new QVBoxLayout(side);
+  pictures->setContentsMargins(8, 8, 8, 8);
+  attitude_ = new srf_viz::qt::AttitudeView({0.5, 1.0, 0.07}, side);
+  attitude_->setFixedHeight(244);
+  pictures->addWidget(attitude_);
+  video_ = new QLabel(side);
+  video_->setAlignment(Qt::AlignCenter);
+  video_->hide();
+  pictures->addWidget(video_);
+  pictures->addStretch(1);
+  content->addWidget(side);
+  column->addWidget(bar);
+  column->addLayout(content, 1);
+  host_->add_tab(tab_, "iPhone");
 }
 
 void IphoneQtPlugin::shutdown() {
   if (timer_ != nullptr) timer_->stop();
+  if (tab_timer_ != nullptr) tab_timer_->stop();
+  imu_.cancel();
+  gps_.cancel();
+  color_.cancel();
+}
+
+void IphoneQtPlugin::refresh_tab() {
+  const auto status = state_->current();
+  // The picture is heavy on Wi-Fi: received only while the tab is to be seen and the phone sends it
+  const std::string color = status ? value(*status, "color_rate", "off") : "off";
+  if (const bool wanted = tab_->isVisible() && color != "off"; wanted != receiving_) {
+    receiving_ = wanted;
+    video_->setVisible(wanted);
+    color_.cancel();
+    if (wanted) {
+      color_ = host_->model().node().subscribe<srf_engine::msgs::Image>(
+          color_picker_->topic().toStdString(),
+          [state = state_, model = &host_->model()](const srf_engine::msgs::Image& image) {
+            if (!model->from_focus() || image.encoding != "jpeg") return;
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->jpeg = image.data;
+          },
+          srf_engine::QOS_SENSOR_DATA);
+    }
+  }
+  if (!tab_->isVisible()) return;
+  std::optional<srf_engine::msgs::Quaternion> orientation;
+  std::vector<std::uint8_t> jpeg;
+  {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    orientation = state_->orientation;
+    jpeg.swap(state_->jpeg);
+  }
+  QString notice = QString::fromStdString(trouble(status, status_name_, node_));
+  if (status && notice.isEmpty() && imu_picker_->available() == false)
+    notice = QString("%1 을(를) 지금 내는 곳이 없다 — 오른쪽 iPhone 패널에서 다른 토픽을 고른다").arg(imu_picker_->topic());
+  chart_->set_notice(notice);
+  attitude_->set(notice.isEmpty() ? orientation : std::nullopt);
+  now_->setText(status ? QString::fromStdString(status->message).toHtmlEscaped() : QString());
+  if (QPixmap picture; !jpeg.empty() && picture.loadFromData(jpeg.data(), static_cast<unsigned>(jpeg.size()), "JPEG")) {
+    video_->setPixmap(picture.scaledToWidth(244, Qt::SmoothTransformation));
+  }
 }
 
 void IphoneQtPlugin::refresh() {
-  std::optional<srf_engine::msgs::DiagnosticStatus> status;
-  bool stale = true;
-  {
-    std::lock_guard<std::mutex> lock(state_->mutex);
-    status = state_->status;
-    stale = !status || Clock::now() - state_->at > kNoData;
+  if (const std::string focus = host_->model().focus_robot(); focus != focus_) {  // several robots: show the one in focus
+    focus_ = focus;
+    state_->forget();
   }
-  if (stale) {
+  const auto status = state_->current();
+  if (!status) {
     status_->setText(QString("<span style='color:#8e9bb0'>no data (%1)</span>").arg(QString::fromStdString(status_name_).toHtmlEscaped()));
     for (QLabel* label : rates_) label->setText("-");
-    for (QLabel* label : {turning_, acceleration_, bad_, age_}) label->setText("-");
+    for (QLabel* label : {turning_, acceleration_, bad_, age_, clock_, position_}) label->setText("-");
     return;
   }
-  std::map<std::string, std::string> values;
-  for (const auto& entry : status->values) values[entry.key] = entry.value;
+  const auto get = [&status](const char* key) { return QString::fromStdString(value(*status, key)); };
   status_->setText(QString("<span style='color:%1'>%2</span>")
                        .arg(level_color(status->level), QString::fromStdString(status->message.empty() ? "-" : status->message).toHtmlEscaped()));
   for (std::size_t i = 0; i < kStreams.size(); ++i) {
-    const QString rate = value(values, kStreams[i].rate);
+    const QString rate = get(kStreams[i].rate);
     rates_[i]->setText(rate == "off" ? rate : QString("<b>%1 Hz</b>").arg(rate));
-    buttons_[i]->setText(QString("%1 %2").arg(kStreams[i].label, rate == "off" ? "on" : "off"));
+    buttons_[i]->setText(QString("%1 %2").arg(kStreams[i].panel, rate == "off" ? "on" : "off"));
   }
-  turning_->setText(QString("<b>%1 °/s</b>").arg(value(values, "angular_speed")));
-  acceleration_->setText(QString("<b>%1 m/s²</b>").arg(value(values, "acceleration")));
-  bad_->setText(value(values, "bad_messages"));
-  age_->setText(QString("%1 s · connected %2").arg(value(values, "sample_age"), value(values, "connected")));
+  turning_->setText(QString("<b>%1 °/s</b>").arg(get("angular_speed")));
+  acceleration_->setText(QString("<b>%1 m/s²</b>").arg(get("acceleration")));
+  bad_->setText(get("bad_messages"));
+  age_->setText(QString("%1 s · connected %2").arg(get("sample_age"), get("connected")));
+  const QString clock = get("clock_offset");
+  clock_->setText(clock == "-" ? clock : QString("%1 s").arg(clock.toDouble(), 0, 'f', 3));
+  position_->setText(get("gps_rate") == "off" ? QString("off") : state_->place());
 }
 
-void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string node) {
-  registry.add("iphone", [status_name, node] { return std::make_unique<IphoneQtPlugin>(status_name, node); });
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string node, std::string imu_topic, std::string gps_topic, std::string color_topic) {
+  registry.add("iphone", [status_name, node, imu_topic, gps_topic, color_topic] { return std::make_unique<IphoneQtPlugin>(status_name, node, imu_topic, gps_topic, color_topic); });
 }
 
 }  // namespace iphone_srf::viz

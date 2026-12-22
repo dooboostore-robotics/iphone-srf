@@ -40,11 +40,11 @@ It ships the layers you need on a robot:
 | Color camera | `color_image/compressed` | `Image`, encoding `jpeg` | `color_image` | up to 30 Hz | any | `enable_color` |
 | Depth | `depth_image` | `Image`, encoding `16UC1`, 256×192 | sent by the phone | up to 30 Hz | back camera: with LiDAR only (iPhone 12 Pro and later Pro models) | `enable_depth` |
 | Point cloud | `pointcloud` | `PointCloud2` | sent by the phone | not documented | not documented | `enable_pointcloud` |
-| GPS | — | — | — | — | — | not supported: srf-engine has no `NavSatFix` message yet |
+| GPS | `gps/fix` | `NavSatFix` | sent by the phone | not documented | any | `enable_gps` (off by default: it tells where you are) |
 
 The topic names are those of the app's own ROS 2 driver; the rates and the depth size are from its store page. Everything can run at once: the IMU keeps its pace next to 30 Hz of color and depth (tested with the stand-in; a real cable is slower). Turn off what you do not use in the app as well, it only takes cable time.
 
-The covariances are left at zero (unknown); `orientation_covariance[0]` is -1 when the phone sends no orientation. No camera intrinsics are sent, so none are published.
+The covariances of the IMU are left at zero (unknown), those of the GPS are the phone's; `orientation_covariance[0]` is -1 when the phone sends no orientation. No camera intrinsics are sent, so none are published.
 
 ## Getting started
 
@@ -52,10 +52,10 @@ Copy the blocks in order — no iPhone needed. Steps 3 to 6 and the CMake projec
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git and zlib (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
+CMake 3.25 or newer, a C++20 compiler, git, zlib and zstd (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
 
-- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
-- **macOS** — the Xcode Command Line Tools and CMake. usbmuxd is part of the system.
+- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
+- **macOS** — the Xcode Command Line Tools, CMake and `zstd`. usbmuxd is part of the system.
 
 ### 2. Get the source
 
@@ -151,15 +151,15 @@ iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", t
 | Node parameter | Default | Meaning |
 |---|---|---|
 | `enable_imu` | `true` | Publish the IMU. Changeable at run time |
-| `enable_color` / `enable_depth` / `enable_pointcloud` | `false` | Publish the color camera / depth / point cloud. Changeable at run time |
-| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` | see [Topics](#topics) | Topic names (read-only) |
+| `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | Publish the color camera / depth / point cloud / position. Changeable at run time |
+| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | see [Topics](#topics) | Topic names (read-only) |
 | `imu_frame` | `imu_link` | Frame of the IMU (read-only) |
 | `port` | `2345` | The app's USB port (read-only) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | Where usbmuxd listens, the same on Linux and macOS (read-only) |
-| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long the status is a warning. Changeable at run time |
+| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long (GPS: 10 s more) the status is a warning. Changeable at run time |
 | `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
 
-The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
+The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
 With several phones plugged in, the first one usbmuxd lists is used.
 
@@ -167,7 +167,7 @@ With several phones plugged in, the first one usbmuxd lists is used.
 
 Each topic can be switched while the node runs, through its standard parameter service `<node>/set_parameters`. Data that is off is not decoded either. The connection stays, so data that is switched on again comes at once, and nothing is reported as a fault.
 
-- In a viewer: the buttons of the iPhone panel (web, Qt) or `1` to `4` and Enter on the iPhone screen (terminal) — see [Viewer plugins](#viewer-plugins).
+- In a viewer: the buttons of the iPhone panel (web, Qt) or `1` to `5` and Enter on the iPhone screen (terminal) — see [Viewer plugins](#viewer-plugins).
 - From code, on the same machine or another one:
 
 ```cpp
@@ -220,21 +220,26 @@ Values are passed on as they come. Check the right-hand column with your phone b
 | Color | The driver passes the bytes on as JPEG, in the frame `color_image` | Which way up the picture is |
 | Depth | 2 bytes a pixel, published as `16UC1`, in the frame the phone names | **Unit**: taken to be millimetres, as ROS and srf expect of `16UC1`. Little endian, rows from the top. 0 = no measurement |
 | Point cloud | The same fields as `sensor_msgs/PointCloud2` | Which fields it has, unit (metres) and axes |
-| Clock | One timestamp per message, in nanoseconds | What it counts from, and that all sensors use the same clock. An image whose stamp does not fit the IMU's clock gets its arrival time |
+| Clock | One timestamp per message, in nanoseconds | What it counts from, and that all sensors use the same clock. An image or a GPS fix whose stamp does not fit the IMU's clock gets its arrival time |
+| GPS | Status, latitude, longitude, altitude, covariance and its type, as `sensor_msgs/NavSatFix` | How often it comes, and whether the altitude is above the ellipsoid as its comment says |
 
-This driver drops what does not fit: depth whose length is not width × height × 2, color that is not a JPEG, points whose fields or rows do not fit the data, and messages without a timestamp.
+This driver drops what does not fit: depth whose length is not width × height × 2, color that is not a JPEG, points whose fields or rows do not fit the data, positions that are not on Earth, and messages without a timestamp.
 
 ## Viewer plugins
 
-Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the phone's `diagnostics` status: level and message, **the rate of each kind of data, turning speed, acceleration**, bad messages, sample age — with an on/off switch for each kind of data (the node's `enable_*` parameters). "no data" when nothing arrived for 3 s. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. They do not draw the pictures.
+Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. "no data" when nothing arrived for 3 s.
+
+- **Main tab** (web, Qt) — live graphs on one time axis (10, 30 or 60 s, with a pause button): acceleration, turning speed and orientation (x red, y green, z blue), messages per second of each kind of data, and the GPS error once there is a fix. Gaps in the data stay open. Point at a graph, or press ← →, to read the values at that moment. Beside them the phone's attitude, and its picture while the color camera is on (received only while the tab is to be seen). When there is nothing to draw, the tab says why and what to do.
+- **Right panel** (web, Qt) — status: level and message, rates, turning speed, acceleration, bad messages, sample age, clock offset, position. Then the settings: which topics to read (a list of those the robot has, or type one; kept for the next time) and an on/off switch for each kind of data (the node's `enable_*` parameters).
+- **Terminal** — one screen with the same status (without the position) and switches, no graphs.
 
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
-| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (dock "iPhone") |
+| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (tab and dock "iPhone") |
 | Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `y` → "iPhone" screen) |
-| Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (panel "iPhone") |
+| Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (tab and panel "iPhone") |
 
-Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The web plugin's `configure()` adds this repo's `viz/web/www` (holding `plugins/iphone.js`) to the gateway's static folders, so the app needs no copy of the JS.
+Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The Qt and web ones also take the topics to start with (`imu/data`, `gps/fix`, `color_image/compressed`); what the user picks in the panel wins. The web plugin's `configure()` adds this repo's `viz/web/www` (holding `plugins/iphone.js`) to the gateway's static folders, so the app needs no copy of the JS.
 
 Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). An app viewer adds `viz/` itself — adding it more than once is safe:
 
@@ -247,7 +252,7 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 
 ## Simulator
 
-`sim/` has a phone for [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator): `iphone_srf::sim::SimulatedSensorStream`. It is fixed to a robot of the simulation and sends its IMU the way the app does (protobuf through a fake usbmuxd), so the real `SensorStreamNode` connects to it: protocol, clock mapping, reconnects and switches are the real ones. It sends the IMU only.
+`sim/` has a phone for [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator): `iphone_srf::sim::SimulatedSensorStream`. It is fixed to a robot of the simulation and sends its IMU the way the app does (protobuf through a fake usbmuxd), so the real `SensorStreamNode` connects to it: protocol, clock mapping, reconnects and switches are the real ones. It sends the IMU, and a GPS fix each second.
 
 ```cmake
 add_subdirectory(<path>/iphone-srf/sim ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_sim)  # after srf-simulator
@@ -275,6 +280,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | Delay | 3 ms + jitter (σ 2 ms), but never less than one simulation step (10 ms) | assumed |
 | Gravity in the acceleration | left out; `options.gravity = true` puts it in | not known for the real app: a review in the App Store asks for a way to include it |
 | Orientation | true tilt, heading from an arbitrary start | assumed |
+| GPS | the robot's true position around `options.gps_origin` (45° N 10° E, 100 m; x is east), with an error that wanders within about a minute: σ 3 m across, 6 m up | assumed: open sky |
 
 All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time; at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `sim/` is built only where srf-simulator has that header.
 

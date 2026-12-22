@@ -11,9 +11,9 @@
 // the data, or no timestamp. header.stamp is the phone's clock (s).
 namespace iphone_srf::sensor_stream {
 
-enum class Data { Imu, Color, Depth, PointCloud };
+enum class Data { Imu, Color, Depth, PointCloud, Gps };
 
-// What a message carries; nullopt = something this driver does not read (GPS)
+// What a message carries; nullopt = something this driver does not know
 [[nodiscard]] std::optional<Data> kind_of(const std::uint8_t* data, std::size_t size);
 
 // Numbers as sent. Units are the ones the app's own ROS 2 driver assumes when it copies them into sensor_msgs/Imu
@@ -24,5 +24,8 @@ enum class Data { Imu, Color, Depth, PointCloud };
 // "16UC1"
 [[nodiscard]] std::optional<srf_engine::msgs::Image> parse_depth(const std::uint8_t* data, std::size_t size);
 [[nodiscard]] std::optional<srf_engine::msgs::PointCloud2> parse_point_cloud(const std::uint8_t* data, std::size_t size);
+// Status, covariance and its type as the phone sent them; without 9 usable covariances the type is COVARIANCE_TYPE_UNKNOWN.
+// nullopt also for a place that is not on Earth
+[[nodiscard]] std::optional<srf_engine::msgs::NavSatFix> parse_gps(const std::uint8_t* data, std::size_t size);
 
 }  // namespace iphone_srf::sensor_stream

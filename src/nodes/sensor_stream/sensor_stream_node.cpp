@@ -17,9 +17,10 @@ namespace iphone_srf {
 using sensor_stream::Data;
 
 namespace {
+constexpr double kGpsPause = 10.0;  // s that a fix may take longer than other data: about one comes in a second, and the first one takes a while
 constexpr std::uint32_t kMaxFrame = 64U << 20;
-constexpr std::array<const char*, 4> kNames{"imu", "color", "depth", "pointcloud"};  // sensor_stream::Data
-constexpr std::array<const char*, 4> kTopics{"imu/data", "color_image/compressed", "depth_image", "pointcloud"};  // as the app's ROS 2 driver
+constexpr std::array<const char*, 5> kNames{"imu", "color", "depth", "pointcloud", "gps"};  // sensor_stream::Data
+constexpr std::array<const char*, 5> kTopics{"imu/data", "color_image/compressed", "depth_image", "pointcloud", "gps/fix"};  // as the app's ROS 2 driver
 
 const srf_engine::msgs::rcl_interfaces::ParameterDescriptor& read_only() {
   static const srf_engine::msgs::rcl_interfaces::ParameterDescriptor descriptor = [] {
@@ -97,7 +98,7 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
     message->header.stamp = clock_.to_local(phone_stamp, arrived, *kind == Data::Imu);
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      counts_.clock_offset = message->header.stamp - phone_stamp;
+      if (*kind != Data::Gps) counts_.clock_offset = message->header.stamp - phone_stamp;  // nobody says that a fix has the same clock
       ++counts_.messages[index];
       counts_.at[index] = arrived;
       if constexpr (std::is_same_v<decltype(message), std::optional<srf_engine::msgs::Imu>>) {
@@ -113,6 +114,7 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
     case Data::Color: send(sensor_stream::parse_color(data, size)); break;
     case Data::Depth: send(sensor_stream::parse_depth(data, size)); break;
     case Data::PointCloud: send(sensor_stream::parse_point_cloud(data, size)); break;
+    case Data::Gps: send(sensor_stream::parse_gps(data, size)); break;
   }
 }
 
@@ -125,7 +127,7 @@ void SensorStreamNode::publish_diagnostics() {
     counts = counts_;
   }
   const double elapsed = time - reported_at_;
-  const auto fresh = [&](std::size_t kind) { return counts.at[kind] >= 0.0 && time - counts.at[kind] <= data_timeout_.value(); };
+  const auto fresh = [&](std::size_t kind) { return counts.at[kind] >= 0.0 && time - counts.at[kind] <= data_timeout_.value() + (kind == static_cast<std::size_t>(Data::Gps) ? kGpsPause : 0.0); };
 
   srf_engine::msgs::DiagnosticStatus status;
   status.name = diagnostics_name_.value();

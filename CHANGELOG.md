@@ -19,7 +19,9 @@ Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
 
 ### Added
 
-- `iphone_srf::SensorStreamNode` (app: SensorStream by Martijn Habers): publishes the IMU (`imu/data`) and, when enabled, color (`color_image/compressed`), depth (`depth_image`) and the point cloud (`pointcloud`), and its health on `diagnostics`. Each topic can be switched at run time (`enable_*` through `<node>/set_parameters`). Publishes no TF. GPS is not read: srf-engine has no `NavSatFix` message.
+- GPS: `gps/fix` (`NavSatFix`), off until `enable_gps` is set, as it tells where you are; `gps_rate` in `diagnostics`. Needs an srf-engine with `NavSatFix`. The simulated phone sends fixes too.
+- Viewers (web, Qt): a main tab "iPhone" with live graphs of the IMU, of messages per second and of the GPS error, the phone's attitude and its picture. The right panel keeps status, position and settings, and the topics to read can be picked there.
+- `iphone_srf::SensorStreamNode` (app: SensorStream by Martijn Habers): publishes the IMU (`imu/data`) and, when enabled, color (`color_image/compressed`), depth (`depth_image`) and the point cloud (`pointcloud`), and its health on `diagnostics`. Each topic can be switched at run time (`enable_*` through `<node>/set_parameters`). Publishes no TF.
 - `iphone_srf::sensor_stream`: pure parser of the app's protobuf messages, without libprotobuf; drops sizes that do not fit the data.
 - `UsbPort`: usbmuxd client for any app's port, on its own thread; reconnects after an unplug and says in words what is missing. `ClockOffset`: the phone's timestamps on this computer's clock.
 - One folder per supported app: `nodes/sensor_stream/`.

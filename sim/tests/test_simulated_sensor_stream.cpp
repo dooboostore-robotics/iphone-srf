@@ -28,9 +28,10 @@ constexpr double kRamp = 0.05;  // rad/s²: the body turns faster and faster, so
 class Mount final : public srf_simulator::mounts::CameraMount {
  public:
   void set_camera_callback(std::function<void(double)>) override {}
-  [[nodiscard]] msgs::Pose2D base_pose() const override { return {0.0, 0.0, 0.5 * kRamp * time * time}; }
+  [[nodiscard]] msgs::Pose2D base_pose() const override { return {x, 0.0, 0.5 * kRamp * time * time}; }
   [[nodiscard]] std::map<std::string, double> joint_positions() const override { return {}; }
   double time = 0.0;
+  double x = 0.0;
 };
 
 struct Rig {
@@ -45,8 +46,8 @@ struct Rig {
     }, srf_engine::QOS_KEEP_ALL);
     start("sensor_stream");
   }
-  void start(const std::string& name) {
-    node = std::make_unique<iphone_srf::SensorStreamNode>(*context, name, std::map<std::string, srf_engine::ParamValue>{{"usbmuxd_socket", phone.usbmuxd_socket()}});
+  void start(const std::string& name, bool gps = false) {
+    node = std::make_unique<iphone_srf::SensorStreamNode>(*context, name, std::map<std::string, srf_engine::ParamValue>{{"usbmuxd_socket", phone.usbmuxd_socket()}, {"enable_gps", gps}});
   }
   // Runs the simulation from `from` for some seconds, this much faster than real time
   void run(double from, double seconds, double speed) {
@@ -138,4 +139,26 @@ SRF_TEST(simulated_sensor_stream_sends_what_the_app_sends) {
   // The orientation tells which way is up, whatever its heading
   const auto up = srf_engine::math::rotate(srf_engine::math::conjugate(m.orientation), {0.0, 0.0, 1.0});
   CHECK_NEAR(1.0, up.y, 1e-6);
+}
+
+SRF_TEST(simulated_sensor_stream_sends_fixes_where_the_robot_is) {
+  iphone_srf::sim::SimulatedSensorStreamOptions options;
+  options.phone.noisy = false;
+  Rig rig(options);
+  rig.mount.x = 111.32;  // m east = 0.001° at the equator
+  rig.start("with_gps", true);
+  std::mutex mutex;
+  std::vector<msgs::NavSatFix> fixes;
+  const auto subscription = rig.context->topics().subscribe<msgs::NavSatFix>("gps/fix", [&](const msgs::NavSatFix& m) {
+    std::lock_guard<std::mutex> lock(mutex);
+    fixes.push_back(m);
+  });
+  rig.run(0.0, 8.0, 2.0);
+  std::lock_guard<std::mutex> lock(mutex);
+  CHECK(fixes.size() >= 5 && fixes.size() <= 9);
+  if (fixes.empty()) return;
+  CHECK_NEAR(options.gps_origin[0], fixes.back().latitude, 1e-9);
+  CHECK_NEAR(options.gps_origin[1] + 0.001 / std::cos(options.gps_origin[0] * M_PI / 180.0), fixes.back().longitude, 1e-8);
+  CHECK_NEAR(options.gps_error * options.gps_error, fixes.back().position_covariance[0], 0.01);
+  CHECK(std::abs(fixes.back().header.stamp - rig.mount.time) < 1.5);
 }

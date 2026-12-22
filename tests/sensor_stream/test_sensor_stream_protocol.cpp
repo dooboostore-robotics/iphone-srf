@@ -1,3 +1,5 @@
+#include <cmath>
+#include <cstdint>
 #include <string>
 
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
@@ -18,7 +20,8 @@ SRF_TEST(sensor_stream_tells_what_a_message_carries) {
   CHECK(parse(stream::kind_of, messages::color()) == stream::Data::Color);
   CHECK(parse(stream::kind_of, messages::depth()) == stream::Data::Depth);
   CHECK(parse(stream::kind_of, messages::point_cloud()) == stream::Data::PointCloud);
-  CHECK(!parse(stream::kind_of, messages::gps()));
+  CHECK(parse(stream::kind_of, messages::fix()) == stream::Data::Gps);
+  CHECK(!parse(stream::kind_of, messages::bytes(6, "")));
   CHECK(!parse(stream::kind_of, ""));
 }
 
@@ -72,6 +75,33 @@ SRF_TEST(sensor_stream_images_and_points_are_decoded) {
   }
 }
 
+SRF_TEST(sensor_stream_gps_is_decoded) {
+  using srf_engine::msgs::NavSatFix;
+  using srf_engine::msgs::NavSatStatus;
+  const auto fix = parse(stream::parse_gps, messages::fix());
+  CHECK(fix.has_value());
+  if (fix) {
+    CHECK_NEAR(5.0, fix->header.stamp, 1e-9);
+    CHECK_EQ(std::string("gps"), fix->header.frame_id);
+    CHECK_NEAR(45.5, fix->latitude, 1e-12);
+    CHECK_NEAR(-10.25, fix->longitude, 1e-12);
+    CHECK_NEAR(120.0, fix->altitude, 1e-12);
+    CHECK_EQ(int{NavSatStatus::STATUS_FIX}, int{fix->status.status});  // 0 is left out
+    CHECK_EQ(int{NavSatStatus::SERVICE_GPS}, int{fix->status.service});
+    CHECK_EQ(int{NavSatFix::COVARIANCE_TYPE_DIAGONAL_KNOWN}, int{fix->position_covariance_type});
+    CHECK_NEAR(9.0, fix->position_covariance[0], 1e-12);
+    CHECK_NEAR(36.0, fix->position_covariance[8], 1e-12);
+  }
+  using namespace messages;
+  const auto none = parse(stream::parse_gps, bytes(4, number(1, kStamp) + bytes(3, number(1, ~std::uint64_t{0})) + number(8, 2)));
+  CHECK(none && none->status.status == NavSatStatus::STATUS_NO_FIX);                          // -1
+  CHECK(none && none->position_covariance_type == NavSatFix::COVARIANCE_TYPE_UNKNOWN);        // it names a type and sends no numbers
+  CHECK(!parse(stream::parse_gps, bytes(4, real(4, 45.0))));                                  // no timestamp
+  CHECK(!parse(stream::parse_gps, bytes(4, number(1, kStamp) + real(4, 91.0))));              // not on Earth
+  CHECK(!parse(stream::parse_gps, bytes(4, number(1, kStamp) + real(5, std::nan("")))));
+  CHECK(!parse(stream::parse_gps, bytes(4, number(1, kStamp) + bytes(7, std::string(80, '\0')))));  // ten covariances
+}
+
 SRF_TEST(sensor_stream_refuses_cut_messages) {
   const auto all_cuts_refused = [](const auto& how, std::string whole) {
     for (std::size_t size = 0; size < whole.size(); ++size) CHECK(!parse(how, whole.substr(0, size)));
@@ -83,6 +113,7 @@ SRF_TEST(sensor_stream_refuses_cut_messages) {
   all_cuts_refused(stream::parse_color, messages::color());
   all_cuts_refused(stream::parse_depth, messages::depth());
   all_cuts_refused(stream::parse_point_cloud, messages::point_cloud());
+  CHECK(!parse(stream::parse_gps, messages::fix().substr(0, messages::fix().size() - 1)));
 }
 
 SRF_TEST(sensor_stream_refuses_sizes_that_do_not_fit_the_data) {

@@ -18,7 +18,7 @@ if(TARGET srf_viz::qt AND NOT TARGET iphone_srf_viz_qt)
   add_library(iphone_srf::viz_qt ALIAS iphone_srf_viz_qt)
   set_target_properties(iphone_srf_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(iphone_srf_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)
-  target_link_libraries(iphone_srf_viz_qt PUBLIC srf_viz::qt)
+  target_link_libraries(iphone_srf_viz_qt PUBLIC iphone_srf::viz_core srf_viz::qt)
 endif()
 
 if(TARGET srf_viz::web AND NOT TARGET iphone_srf_viz_web)

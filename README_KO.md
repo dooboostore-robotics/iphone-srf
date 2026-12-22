@@ -40,11 +40,11 @@ Yerim Lab 의 **Sensor-Stream** (id6783206955) 과 헷갈리지 마세요: 이�
 | 컬러 카메라 | `color_image/compressed` | `Image`, encoding `jpeg` | `color_image` | 30 Hz 까지 | 모두 | `enable_color` |
 | 깊이 | `depth_image` | `Image`, encoding `16UC1`, 256×192 | 폰이 보낸 이름 | 30 Hz 까지 | 뒤쪽 카메라: 라이다가 있는 아이폰만 (iPhone 12 Pro 부터의 Pro 기종) | `enable_depth` |
 | 점구름 | `pointcloud` | `PointCloud2` | 폰이 보낸 이름 | 적혀 있지 않음 | 적혀 있지 않음 | `enable_pointcloud` |
-| GPS | — | — | — | — | — | 지원 안 함: srf-engine 에 아직 `NavSatFix` 메시지가 없습니다 |
+| GPS | `gps/fix` | `NavSatFix` | 폰이 보낸 이름 | 적혀 있지 않음 | 모두 | `enable_gps` (기본으로 꺼짐: 어디 있는지 드러납니다) |
 
 topic 이름은 앱의 ROS 2 드라이버와 같고, 빠르기와 깊이 크기는 앱의 스토어 설명에 있는 것입니다. 모두 같이 켜도 됩니다: 컬러 · 깊이를 30 Hz 로 받아도 IMU 는 제 빠르기로 옵니다 (가짜로 시험함, 진짜 케이블은 더 느립니다). 안 쓰는 것은 앱에서도 끄세요. 케이블 시간만 차지합니다.
 
-공분산은 0 (모름) 으로 둡니다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 이 -1 입니다. 앱이 카메라 내부값을 보내지 않으므로 내지 않습니다.
+IMU 의 공분산은 0 (모름) 으로 두고, GPS 의 것은 폰이 보낸 그대로입니다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 이 -1 입니다. 앱이 카메라 내부값을 보내지 않으므로 내지 않습니다.
 
 ## 시작하기
 
@@ -52,10 +52,10 @@ topic 이름은 앱의 ROS 2 드라이버와 같고, 빠르기와 깊이 크기�
 
 ### 1. 준비물
 
-CMake 3.25 이상, C++20 컴파일러, git, zlib (srf-engine 용). 드라이버 자체는 POSIX 소켓만 씁니다: libusbmuxd 도 protobuf 도 필요 없습니다.
+CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd (srf-engine 용). 드라이버 자체는 POSIX 소켓만 씁니다: libusbmuxd 도 protobuf 도 필요 없습니다.
 
-- **Ubuntu** — 패키지 `build-essential`, `cmake`, `git`, `zlib1g-dev`, 그리고 폰을 위한 `usbmuxd`. usbmuxd 는 아이폰을 꽂으면 스스로 뜨고 뽑으면 꺼집니다.
-- **macOS** — Xcode Command Line Tools 와 CMake. usbmuxd 는 시스템에 들어 있습니다.
+- **Ubuntu** — 패키지 `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, 그리고 폰을 위한 `usbmuxd`. usbmuxd 는 아이폰을 꽂으면 스스로 뜨고 뽑으면 꺼집니다.
+- **macOS** — Xcode Command Line Tools, CMake, `zstd`. usbmuxd 는 시스템에 들어 있습니다.
 
 ### 2. 소스 받기
 
@@ -151,15 +151,15 @@ iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", t
 | Node parameter | 기본값 | 의미 |
 |---|---|---|
 | `enable_imu` | `true` | IMU 를 낸다. 실행 중 변경 가능 |
-| `enable_color` / `enable_depth` / `enable_pointcloud` | `false` | 컬러 카메라 / 깊이 / 점구름을 낸다. 실행 중 변경 가능 |
-| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` | [Topic](#topic) 표 | topic 이름 (읽기 전용) |
+| `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | 컬러 카메라 / 깊이 / 점구름 / 위치를 낸다. 실행 중 변경 가능 |
+| `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | [Topic](#topic) 표 | topic 이름 (읽기 전용) |
 | `imu_frame` | `imu_link` | IMU 의 frame (읽기 전용) |
 | `port` | `2345` | 앱의 USB 포트 (읽기 전용) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | usbmuxd 가 듣는 곳, Linux 와 macOS 가 같습니다 (읽기 전용) |
-| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 데이터가 없으면 상태가 경고입니다. 실행 중 변경 가능 |
+| `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 (GPS 는 10초 더) 데이터가 없으면 상태가 경고입니다. 실행 중 변경 가능 |
 | `diagnostics_name` | `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 
-node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: connected, imu_rate · color_rate · depth_rate · pointcloud_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
+node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
 
 폰이 여럿 꽂혀 있으면 usbmuxd 가 첫째로 알려 주는 것을 씁니다.
 
@@ -167,7 +167,7 @@ node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: connec
 
 topic 하나하나를 node 가 도는 동안 표준 parameter service `<node>/set_parameters` 로 켜고 끌 수 있습니다. 끈 데이터는 해석도 하지 않습니다. 연결은 그대로라 다시 켜면 바로 나오고, 끈 것을 고장으로 알리지 않습니다.
 
-- 뷰어에서: iPhone 패널의 버튼 (웹, Qt) 이나 iPhone 화면의 `1` ~ `4` 와 Enter (터미널) — [뷰어 플러그인](#뷰어-플러그인) 참고.
+- 뷰어에서: iPhone 패널의 버튼 (웹, Qt) 이나 iPhone 화면의 `1` ~ `5` 와 Enter (터미널) — [뷰어 플러그인](#뷰어-플러그인) 참고.
 - 코드에서 (같은 머신이든 다른 머신이든):
 
 ```cpp
@@ -220,21 +220,26 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 | 컬러 | 드라이버가 바이트를 JPEG 로 그대로, frame `color_image` 로 낸다 | 그림의 위쪽이 어디인지 |
 | 깊이 | 픽셀에 2 바이트, `16UC1` 로, 폰이 보낸 frame 이름으로 낸다 | **단위**: 밀리미터로 봅니다 (ROS 와 srf 의 `16UC1` 약속). little endian, 위 줄부터, 0 = 못 잼 |
 | 점구름 | `sensor_msgs/PointCloud2` 와 같은 필드 | 어떤 필드가 있는지, 단위 (미터), 축 |
-| 시계 | 메시지마다 나노초 시각 하나 | 언제부터 센 값인지, 센서가 모두 같은 시계를 쓰는지. IMU 의 시계와 안 맞는 영상에는 도착한 시각을 적습니다 |
+| 시계 | 메시지마다 나노초 시각 하나 | 언제부터 센 값인지, 센서가 모두 같은 시계를 쓰는지. IMU 의 시계와 안 맞는 영상과 GPS 위치에는 도착한 시각을 적습니다 |
+| GPS | 상태, 위도, 경도, 고도, 공분산과 그 종류를 `sensor_msgs/NavSatFix` 처럼 보낸다 | 얼마나 자주 오는지, 고도가 그 주석대로 타원체 위인지 |
 
-맞지 않는 것은 버립니다: 길이가 너비 × 높이 × 2 가 아닌 깊이, JPEG 가 아닌 컬러, 필드나 줄이 데이터와 안 맞는 점구름, 시각이 없는 메시지.
+맞지 않는 것은 버립니다: 길이가 너비 × 높이 × 2 가 아닌 깊이, JPEG 가 아닌 컬러, 필드나 줄이 데이터와 안 맞는 점구름, 지구에 없는 위치, 시각이 없는 메시지.
 
 ## 뷰어 플러그인
 
-[srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어 (Qt, 터미널, 웹) 용 선택 패널로, 폰의 `diagnostics` 상태를 보여 줍니다: 레벨과 메시지, **데이터마다 초당 횟수, 도는 빠르기, 가속도**, 깨진 메시지 수, 값의 나이. 데이터마다 켜고 끄는 스위치도 있습니다 (node 의 `enable_*` parameter). 3초 동안 아무것도 오지 않으면 "no data" 로 표시합니다. 패널은 topic 과 parameter service 만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작합니다. 영상은 그리지 않습니다.
+[srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어용 선택 플러그인입니다. topic 과 parameter service 만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작합니다. 3초 동안 아무것도 오지 않으면 "no data" 로 표시합니다.
+
+- **메인 탭** (웹, Qt) — 시간 축 하나를 같이 쓰는 실시간 그래프입니다 (10 · 30 · 60 초, 멈춤 단추): 가속도, 도는 빠르기, 방향 (x 빨강, y 초록, z 파랑), 데이터마다 초당 횟수, 그리고 위치가 잡히면 GPS 오차. 데이터가 빈 곳은 잇지 않고 비워 둡니다. 그래프에 마우스를 대거나 ← → 를 누르면 그때의 값을 읽습니다. 옆에는 폰의 지금 자세와, 컬러 카메라를 켜 둔 동안의 영상 (탭이 보이는 동안만 받습니다) 이 나옵니다. 그릴 것이 없으면 왜 없는지와 할 일을 알려 줍니다.
+- **오른쪽 패널** (웹, Qt) — 상태: 레벨과 메시지, 초당 횟수, 도는 빠르기, 가속도, 깨진 메시지 수, 값의 나이, 시계 차이, 위치. 그 아래 설정: 읽을 topic (로봇이 내는 것 가운데 고르거나 직접 적습니다. 다음에도 남습니다) 과 데이터마다 켜고 끄는 스위치 (node 의 `enable_*` parameter).
+- **터미널** — 같은 상태 (위치는 빼고) 와 스위치가 있는 화면 하나. 그래프는 없습니다.
 
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
 |---|---|---|---|
-| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (dock "iPhone") |
+| Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (탭과 dock "iPhone") |
 | 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴, 키 `y` → "iPhone" 화면) |
-| 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (panel "iPhone") |
+| 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (탭과 panel "iPhone") |
 
-각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받습니다: node 의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 node 이름 (기본값 `"sensor_stream"`)입니다. 웹 플러그인의 `configure()` 가 이 저장소의 `viz/web/www` (`plugins/iphone.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없습니다.
+각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받습니다: node 의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 node 이름 (기본값 `"sensor_stream"`)입니다. Qt 와 웹은 처음에 읽을 topic (`imu/data`, `gps/fix`, `color_image/compressed`) 도 받습니다. 사용자가 패널에서 고른 것이 이깁니다. 웹 플러그인의 `configure()` 가 이 저장소의 `viz/web/www` (`plugins/iphone.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없습니다.
 
 각 라이브러리는 해당 srf-viz target (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`) 이 있을 때만 빌드됩니다. 앱 뷰어가 직접 `viz/` 를 추가합니다 — 여러 번 추가해도 안전합니다:
 
@@ -247,7 +252,7 @@ target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # 또는 iphone_
 
 ## 시뮬레이터
 
-`sim/` 에는 [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator) 용 폰 `iphone_srf::sim::SimulatedSensorStream` 이 있습니다. 시뮬레이션의 로봇에 붙어 앱과 같은 방식으로 IMU 를 보내므로 (가짜 usbmuxd 를 거친 protobuf) 진짜 `SensorStreamNode` 가 거기에 연결합니다: 프로토콜 · 시계 맞추기 · 다시 연결하기 · 켜고 끄기가 모두 진짜와 같습니다. IMU 만 보냅니다.
+`sim/` 에는 [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator) 용 폰 `iphone_srf::sim::SimulatedSensorStream` 이 있습니다. 시뮬레이션의 로봇에 붙어 앱과 같은 방식으로 IMU 를 보내므로 (가짜 usbmuxd 를 거친 protobuf) 진짜 `SensorStreamNode` 가 거기에 연결합니다: 프로토콜 · 시계 맞추기 · 다시 연결하기 · 켜고 끄기가 모두 진짜와 같습니다. IMU 와, 1초마다 GPS 위치를 보냅니다.
 
 ```cmake
 add_subdirectory(<path>/iphone-srf/sim ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_sim)  # srf-simulator 다음에
@@ -273,6 +278,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | 시작 바이어스 | σ 0.002 rad/s, 0.05 m/s² | 가정 |
 | 폰의 시계 | 5000 초에서 시작, 20 ppm 빠름 | 가정 |
 | 지연 | 3 ms + 흔들림 (σ 2 ms), 다만 시뮬레이션 한 걸음 (10 ms) 보다 짧지 않음 | 가정 |
+| GPS | 로봇의 참 위치를 `options.gps_origin` (북위 45°, 동경 10°, 100 m. x 가 동쪽) 둘레에 놓은 것. 오차는 1분쯤에 걸쳐 떠돈다: 옆으로 σ 3 m, 위로 6 m | 가정: 하늘이 트인 곳 |
 | 가속도의 중력 | 빠짐, `options.gravity = true` 면 들어감 | 진짜 앱은 모름: App Store 의 리뷰 하나가 넣는 기능을 부탁함 |
 | 방향 | 기울기는 참값, 방위는 아무 데서나 시작 | 가정 |
 

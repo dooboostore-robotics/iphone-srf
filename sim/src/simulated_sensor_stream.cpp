@@ -19,6 +19,7 @@ SimulatedSensorStream::SimulatedSensorStream(SimulatedSensorStreamOptions option
       options_(options),
       imu_(options.phone),
       usbmuxd_([this](const FakeUsbmuxd::Connection& connection, int) { talk(connection); }) {
+  gps_random_.seed(options_.phone.seed + 1);
   std::mt19937 random(options_.phone.seed);
   heading_ = srf_engine::math::from_yaw(options_.phone.noisy ? std::uniform_real_distribution<double>(-M_PI, M_PI)(random) : 0.0);
 }
@@ -41,6 +42,10 @@ void SimulatedSensorStream::step(double time) {
     const auto& w = r.measured.angular_velocity;
     const auto q = srf_engine::math::multiply(heading_, r.measured.orientation);
     out += sensor_stream::frame(sensor_stream::imu(static_cast<std::uint64_t>(std::llround(r.phone_time * 1e9)), {a.x, a.y, a.z}, {w.x, w.y, w.z}, {q.x, q.y, q.z, q.w}));
+    if (r.phone_time >= gps_next_) {
+      gps_next_ = std::floor(r.phone_time) + 1.0;
+      out += fix(r.phone_time);
+    }
     if (!truth_) continue;
     msgs::Imu truth;
     truth.header.stamp = r.time;
@@ -56,6 +61,20 @@ void SimulatedSensorStream::step(double time) {
     outbox_ += out;
   }
   news_.notify_one();
+}
+
+std::string SimulatedSensorStream::fix(double phone_time) {
+  constexpr double kMetersPerDegree = 111'320.0;
+  constexpr double kKeep = 0.98;  // of the error, each second
+  std::normal_distribution<double> normal(0.0, options_.phone.noisy ? 1.0 : 0.0);
+  const std::array<double, 3> sigma{options_.gps_error, options_.gps_error, 2.0 * options_.gps_error};
+  for (std::size_t i = 0; i < sigma.size(); ++i) gps_error_[i] = kKeep * gps_error_[i] + std::sqrt(1.0 - kKeep * kKeep) * sigma[i] * normal(gps_random_);
+  const auto body = mount_->base_pose();
+  const auto& origin = options_.gps_origin;
+  const std::array<double, 3> place{origin[0] + (body.y + gps_error_[1]) / kMetersPerDegree,
+                                    origin[1] + (body.x + gps_error_[0]) / (kMetersPerDegree * std::cos(origin[0] * M_PI / 180.0)),
+                                    origin[2] + mount_->base_height() + gps_error_[2]};
+  return sensor_stream::frame(sensor_stream::gps(static_cast<std::uint64_t>(std::llround(phone_time * 1e9)), place, {sigma[0], sigma[2]}));
 }
 
 void SimulatedSensorStream::talk(const FakeUsbmuxd::Connection& connection) {

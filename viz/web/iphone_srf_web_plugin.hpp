@@ -6,18 +6,23 @@
 
 namespace iphone_srf::viz {
 
-// iPhone panel for the web viewer: the browser module /plugins/iphone.js (this repo's viz/web/www, which
-// configure() adds to the gateway's static folders) shows the phone's diagnostics status — level, message,
-// rate of each kind of data, turning speed, acceleration, bad messages, sample age (diagnostics is forwarded by the gateway
-// by default) — and one on/off button per kind of data, which sets the node's enable_* parameter (params/set).
-// Names other than the defaults reach the module as ?status= · ?node=.
+// iPhone for the web viewer: the browser module /plugins/iphone.js (this repo's viz/web/www, which configure() adds to the gateway's
+// static folders). Main tab "iPhone": live graphs, attitude and picture. Right panel "iPhone": the diagnostics status, then the settings
+// (params/set). See README "Viewer plugins". The topics are forwarded to the browser. Names other than the defaults reach the module as
+// ?status= · ?node= · ?imu= · ?gps= · ?color=.
 class IphoneWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
-  explicit IphoneWebPlugin(const std::string& status_name = "iPhone", const std::string& node = "sensor_stream");
+  explicit IphoneWebPlugin(const std::string& status_name = "iPhone", const std::string& node = "sensor_stream",
+                           std::string imu_topic = "imu/data", std::string gps_topic = "gps/fix", const std::string& color_topic = "color_image/compressed");
   void configure(srf_viz::web::VizWebHost& host) override;
+
+ private:
+  std::string imu_topic_;
+  std::string gps_topic_;
 };
 
 // Adds the plugin as "iphone".
-void register_web_plugin(srf_viz::web::VizWebPluginRegistry& registry, std::string status_name = "iPhone", std::string node = "sensor_stream");
+void register_web_plugin(srf_viz::web::VizWebPluginRegistry& registry, std::string status_name = "iPhone", std::string node = "sensor_stream",
+                         std::string imu_topic = "imu/data", std::string gps_topic = "gps/fix", std::string color_topic = "color_image/compressed");
 
 }  // namespace iphone_srf::viz

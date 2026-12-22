@@ -35,6 +35,19 @@ inline std::string imu(std::uint64_t stamp, const std::array<double, 3>& acceler
   return bytes(1, number(1, stamp) + bytes(2, reals(acceleration)) + bytes(3, reals(angular_velocity)) + bytes(4, reals(orientation)));
 }
 
+inline std::string raw(double value) {
+  std::string out(8, '\0');
+  std::memcpy(out.data(), &value, 8);
+  return out;
+}
+inline std::string real(int field, double value) { return varint(static_cast<std::uint64_t>(field) << 3 | 1) + raw(value); }
+// stamp: ns, the phone's clock. place: latitude, longitude (degrees), altitude (m). error: σ across and up (m)
+inline std::string gps(std::uint64_t stamp, const std::array<double, 3>& place, const std::array<double, 2>& error) {
+  std::string covariance;
+  for (int i = 0; i < 9; ++i) covariance += raw(i == 0 || i == 4 ? error[0] * error[0] : i == 8 ? error[1] * error[1] : 0.0);
+  return bytes(4, number(1, stamp) + bytes(2, "gps") + bytes(3, number(2, 1)) + real(4, place[0]) + real(5, place[1]) + real(6, place[2]) + bytes(7, covariance) + number(8, 2));
+}
+
 inline std::string big_endian(std::size_t v) { return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8), static_cast<char>(v)}; }
 // One message in its PeerTalk frame (type 200)
 inline std::string frame(const std::string& message) {

@@ -4,11 +4,13 @@
 //   sim::SimulatedSensorStream phone;           // must outlive the Simulator
 //   simulator.add_plugin(phone);                // or attach(): needs the robot's CameraMount (its true pose)
 //   SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", phone.usbmuxd_socket()}});
-// IMU only. Noise, clock, delay and where it sits: options.phone (srf-simulator's sensors/phone_imu.hpp).
+// IMU, and a GPS fix each second. Noise, clock, delay and where it sits: options.phone (srf-simulator's sensors/phone_imu.hpp).
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <random>
 #include <string>
 
 #include "iphone_srf/sim/fake_usbmuxd.hpp"
@@ -24,6 +26,9 @@ struct SimulatedSensorStreamOptions {
   // Whether the acceleration includes gravity is not known (README "What is known and what is assumed"). Left out by
   // default: the only hint is a review in the App Store that asks for a way to include it.
   bool gravity = false;
+  // Where the simulation's origin lies: latitude, longitude (degrees), altitude (m). x is east, y north. Not a real place of anybody
+  std::array<double, 3> gps_origin{45.0, 10.0, 100.0};
+  double gps_error = 3.0;  // m: σ of the error, which wanders within about a minute (assumed: open sky). Twice as much upwards
 };
 
 class SimulatedSensorStream final : public srf_simulator::SimPlugin {
@@ -41,12 +46,16 @@ class SimulatedSensorStream final : public srf_simulator::SimPlugin {
 
  private:
   void talk(const FakeUsbmuxd::Connection& connection);  // the fake's thread
+  [[nodiscard]] std::string fix(double phone_time);
 
   SimulatedSensorStreamOptions options_;
   srf_simulator::sensors::PhoneImu imu_;
   srf_simulator::mounts::CameraMount* mount_ = nullptr;
   srf_engine::msgs::Quaternion heading_;  // the app's orientation starts from an arbitrary heading
   std::function<void(const srf_engine::msgs::Imu&)> truth_;
+  std::mt19937 gps_random_;
+  std::array<double, 3> gps_error_{};  // m, now: east, north, up
+  double gps_next_ = 0.0;              // s, the phone's clock
   std::mutex mutex_;
   std::condition_variable news_;
   bool connected_ = false;  // (mutex_)
