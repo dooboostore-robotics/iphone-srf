@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -225,6 +226,42 @@ SRF_TEST(sensor_stream_node_reports_no_fault_while_it_shuts_down) {
       CHECK(wait_for(seen, [&] { return seen.health == "ok"; }));
     }
     std::lock_guard<std::mutex> lock(seen.mutex);
-    CHECK_EQ(std::size_t{0}, seen.healths.count(iphone_srf::UsbPort::kEnded));
+    for (const auto& health : seen.healths) CHECK(health.find(iphone_srf::UsbPort::kEnded) == std::string::npos);
   }
+}
+
+SRF_TEST(sensor_stream_node_comes_back_after_an_unplug) {
+  const std::string imu = frame(messages::imu());
+  FakeUsbmuxd usbmuxd([&imu](const FakeUsbmuxd::Connection& connection, int number) {  // the first connection breaks after 0.2 s, the second one stays
+    for (int i = 0; !connection.done() && (number > 0 || i < 40) && connection.send(imu); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  });
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}});
+  CHECK(wait_for(seen, [&] { return seen.health == "ok" && seen.values["state"] == "streaming" && seen.values["reconnects"] == "0"; }));
+  CHECK(wait_for(seen, [&] { return seen.health.find(" s ago, trying every second)") != std::string::npos && seen.values["state"] == "lost" && seen.values["waiting"] != "0.0"; }));
+  CHECK(wait_for(seen, [&] { return seen.health == "ok (reconnected: 1)" && seen.values["state"] == "streaming"; }));
+}
+
+SRF_TEST(sensor_stream_node_says_to_tap_start_when_only_heartbeats_come_back) {  // seen on a real iPhone after a replug
+  const std::string imu = frame(messages::imu());
+  std::atomic<int> connections{0};
+  std::atomic<bool> tapped{false};
+  FakeUsbmuxd usbmuxd([&](const FakeUsbmuxd::Connection& connection, int number) {
+    connections = number + 1;
+    for (int i = 0; !connection.done() && (number > 0 || i < 40) && connection.send(number == 0 || tapped ? imu : kHeartbeat); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  });
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 0.5}});
+  CHECK(wait_for(seen, [&] { return seen.health.find("tap Start Streaming in the app again") != std::string::npos && seen.values["state"] == "lost" && seen.values["connected"] == "true"; }));
+  CHECK(wait_for(seen, [&] { return connections == 3; }));  // it tried one new connection by itself
+  std::this_thread::sleep_for(std::chrono::milliseconds(6500));
+  CHECK_EQ(3, connections.load());  // and only one: the user may be tapping
+  tapped = true;
+  CHECK(wait_for(seen, [&] { return seen.health == "ok (reconnected: 1)"; }));
 }

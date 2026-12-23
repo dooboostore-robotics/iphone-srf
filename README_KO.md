@@ -123,6 +123,9 @@ target_link_libraries(my_robot PRIVATE iphone_srf::iphone_srf)
 | `usbmuxd is not running - …` | 꽂힌 아이폰이 없거나, (Linux) `usbmuxd` 패키지가 없습니다. |
 | `no iPhone on USB - …` | 잠금을 풀고 신뢰를 누르세요. 충전 전용이 아닌 데이터 케이블을 쓰세요. |
 | `no app is listening on port 2345 of the iPhone - …` | 앱을 열어 USB 를 고르고 Start Streaming 을 누르세요. 앱의 포트와 `port` parameter 가 같아야 합니다. |
+| `connected, but the app sends nothing any more - tap Start Streaming in the app again …` | 케이블이 빠졌었거나 앱에서 스트리밍을 멈췄습니다. **Start Streaming** 을 다시 누르세요. [뽑았다 다시 꽂기](#뽑았다-다시-꽂기) 참고. |
+| `connected, but the app sends nothing - …` | Dashboard 에서 센서를 켜고 Start Streaming 을 누르세요. |
+| `… (lost 12 s ago, trying every second)` | 전에는 데이터가 왔습니다. 지금 무엇이 없는지는 앞의 글에 있습니다. |
 | `connected, but no imu data - …` (또는 color, depth, pointcloud) | 앱의 Dashboard 에서 그 센서를 켜거나, node 에서 그 topic 을 [끄세요](#topic-켜고-끄기). |
 | `connected, everything is off` | 고장이 아닙니다: node 에서 topic 을 모두 껐습니다. |
 | `messages with an unexpected form are dropped (bad_messages)` | 앱이 이 드라이버가 모르는 꼴로 보냅니다 (예: 픽셀에 2 바이트가 아닌 깊이). 앱 버전과 아이폰 기종을 적어 issue 를 열어 주세요. |
@@ -159,7 +162,7 @@ iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", t
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 (GPS 는 10초 더) 데이터가 없으면 상태가 경고입니다. 실행 중 변경 가능 |
 | `diagnostics_name` | `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 
-node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
+node 는 자기 상태를 1초마다 `diagnostics` 로 publish 합니다: state, waiting, reconnects, connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
 
 폰이 여럿 꽂혀 있으면 usbmuxd 가 첫째로 알려 주는 것을 씁니다.
 
@@ -203,6 +206,12 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 ### 시각
 
 폰은 모든 데이터에 자기 시계의 시각을 찍습니다. node 는 지금까지 가장 빨리 온 IMU 메시지로 그 시각을 이 컴퓨터의 시계로 옮기고 (전송은 늦어지기만 하므로), 시계가 서로 어긋나는 것을 따라가도록 차이를 1초에 0.1 ms 까지 늘립니다. 영상은 케이블에서 더 오래 걸리므로 IMU 가 맞춘 차이를 쓰기만 하고, IMU 가 꺼졌거나 오지 않을 때만 직접 맞춥니다. 케이블의 가장 짧은 지연만큼은 남습니다.
+
+### 뽑았다 다시 꽂기
+
+node 는 1초마다 스스로 다시 연결합니다. **앱에서는 한 번 눌러야 할 수 있습니다**: 진짜 아이폰에서 (2026-12-23) 다시 꽂자 연결은 돌아왔지만, **Start Streaming** 을 다시 누를 때까지 데이터가 오지 않았습니다. node 가 대신 누를 수는 없습니다: 앱의 ROS 2 드라이버도 폰으로 아무것도 보내지 않아서, 그런 요청은 알려진 것이 없습니다. node 가 하는 일: 5초 동안 heartbeat 만 오면 연결을 한 번 새로 맺어 보고 (폰에서는 아직 해 보지 않았습니다), 그래도 안 오면 Start Streaming 을 누르라고 알립니다. 데이터가 돌아오면 바로 냅니다.
+
+`diagnostics` 에 `state` (`starting`, `streaming`, `lost`, `stopped` = 모두 꺼 둠), `waiting` (마지막 데이터 뒤로 몇 초), `reconnects` 가 있고, 끊겼다 돌아오면 메시지가 `ok (reconnected: 1)` 입니다.
 
 ## 프로토콜
 

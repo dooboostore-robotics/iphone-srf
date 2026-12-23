@@ -18,7 +18,7 @@ namespace iphone_srf {
 
 // An iPhone on USB that runs the SensorStream app, as a sensor of the robot (or of a hand-held camera).
 // Publishes what is enabled — imu/data (Imu), color_image/compressed (Image "jpeg"), depth_image (Image "16UC1"),
-// pointcloud (PointCloud2), gps/fix (NavSatFix) — and its health on `diagnostics` (connected, <data>_rate, bad_messages, sample_age,
+// pointcloud (PointCloud2), gps/fix (NavSatFix) — and its health on `diagnostics` (state, waiting, reconnects, connected, <data>_rate, bad_messages, sample_age,
 // clock_offset, angular_speed, acceleration). Publishes no TF: the pose comes from whoever fuses the IMU (srf-localization's EkfNode).
 //
 // Parameters:
@@ -46,11 +46,15 @@ class SensorStreamNode final : public srf_engine::Node {
   std::array<srf_engine::Parameter<bool>, kKinds> enabled_;  // off = not decoded either
   std::array<std::string, kKinds> topics_;
   std::string imu_frame_;
-  ClockOffset clock_;  // (the port's thread)
+  ClockOffset clock_;     // (the port's thread)
+  bool renewed_ = false;  // (the port's thread) a silent connection was already replaced once
 
   struct Counts {
     std::array<std::uint64_t, kKinds> messages{};
     std::array<double, kKinds> at{-1.0, -1.0, -1.0, -1.0, -1.0};  // local time of the last one (or of switching it on), < 0 = none yet
+    double connected_at = 0.0;
+    double any_at = -1.0;  // the last message of any kind, also one that is switched off or unknown; < 0 = none yet
+    std::uint64_t reconnects = 0;  // connections that brought messages again
     std::uint64_t bad = 0;
     double angular_speed = 0.0;  // rad/s
     double acceleration = 0.0;   // m/s²

@@ -20,6 +20,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Added
 
+- After an unplug: `diagnostics` has `state`, `waiting` and `reconnects`, says how long ago the data was lost, and tells the user to tap Start Streaming when the app is connected but sends nothing (it used to say "no imu data - turn it on in the app"). The node replaces such a silent connection once by itself.
 - GPS: `gps/fix` (`NavSatFix`), off until `enable_gps` is set, as it tells where you are; `gps_rate` in `diagnostics`. Needs an srf-engine with `NavSatFix`. The simulated phone sends fixes too.
 - Viewers (web, Qt): a main tab "iPhone" with live graphs of the IMU, of messages per second and of the GPS error, the phone's attitude and its picture. The right panel keeps status, position and settings, and the topics to read can be picked there.
 - `iphone_srf::SensorStreamNode` (app: SensorStream by Martijn Habers): publishes the IMU (`imu/data`) and, when enabled, color (`color_image/compressed`), depth (`depth_image`) and the point cloud (`pointcloud`), and its health on `diagnostics`. Each topic can be switched at run time (`enable_*` through `<node>/set_parameters`). Publishes no TF.

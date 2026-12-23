@@ -123,6 +123,9 @@ The node says what is wrong in the log and on `diagnostics` (and so in the viewe
 | `usbmuxd is not running - …` | No iPhone is plugged in, or (Linux) the `usbmuxd` package is missing. |
 | `no iPhone on USB - …` | Unlock the phone and tap Trust. Use a data cable, not a charge-only one. |
 | `no app is listening on port 2345 of the iPhone - …` | Open the app, choose USB and tap Start Streaming. The port in the app and the `port` parameter must be the same. |
+| `connected, but the app sends nothing any more - tap Start Streaming in the app again …` | The cable was out, or streaming was stopped in the app. Tap **Start Streaming** again; see [Unplugged and plugged in again](#unplugged-and-plugged-in-again). |
+| `connected, but the app sends nothing - …` | Turn on a sensor in the Dashboard and tap Start Streaming. |
+| `… (lost 12 s ago, trying every second)` | Data came before; the text in front says what is missing now. |
 | `connected, but no imu data - …` (or color, depth, pointcloud) | Turn that sensor on in the app's Dashboard, or [switch it off](#switching-topics-on-and-off) in the node. |
 | `connected, everything is off` | Not a fault: all topics are switched off in the node. |
 | `messages with an unexpected form are dropped (bad_messages)` | The app sends something this driver does not expect, for example depth with other than 2 bytes a pixel. Please open an issue with the app version and the iPhone model. |
@@ -159,7 +162,7 @@ iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", t
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long (GPS: 10 s more) the status is a warning. Changeable at run time |
 | `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
 
-The node publishes its health on `diagnostics` once a second: connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
+The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
 With several phones plugged in, the first one usbmuxd lists is used.
 
@@ -203,6 +206,12 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 ### Time stamps
 
 The phone stamps everything with its own clock. The node maps that onto this computer's clock with the fastest IMU messages it has seen (transfer only ever adds delay) and lets the offset creep up by 0.1 ms per second to follow clock drift. Images take longer on the cable, so they use the IMU's offset and set it only when the IMU is off or silent. What is left in is the shortest delay on the cable.
+
+### Unplugged and plugged in again
+
+The node connects again by itself, every second. **The app may need a tap**: on a real iPhone (2026-12-23) the connection came back after a replug, but no data arrived until **Start Streaming** was tapped again. The node cannot tap it for you: the app's own ROS 2 driver sends nothing to the phone either, so no such request is known. What it does: after 5 s of heartbeats alone it replaces the connection once, in case that is enough (not tried on a phone yet), and then says to tap Start Streaming. Data that comes back is published at once.
+
+`diagnostics` has `state` (`starting`, `streaming`, `lost`, `stopped` = everything is switched off), `waiting` (s since the last data) and `reconnects`; after a loss the message is `ok (reconnected: 1)`.
 
 ## Protocol
 

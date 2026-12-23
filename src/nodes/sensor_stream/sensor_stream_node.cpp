@@ -18,6 +18,7 @@ using sensor_stream::Data;
 
 namespace {
 constexpr double kGpsPause = 10.0;  // s that a fix may take longer than other data: about one comes in a second, and the first one takes a while
+constexpr double kOnlyHeartbeats = 5.0;  // s
 constexpr std::uint32_t kMaxFrame = 64U << 20;
 constexpr std::array<const char*, 5> kNames{"imu", "color", "depth", "pointcloud", "gps"};  // sensor_stream::Data
 constexpr std::array<const char*, 5> kTopics{"imu/data", "color_image/compressed", "depth_image", "pointcloud", "gps/fix"};  // as the app's ROS 2 driver
@@ -65,9 +66,17 @@ SensorStreamNode::~SensorStreamNode() {
   usb_.stop();
 }
 
-// PeerTalk frames: version, type, tag, size (big endian), then the payload. Type 200 = length + one message, 201 = heartbeat
+// PeerTalk frames: version, type, tag, size (big endian), then the payload. Type 200 = length + one message, 201 = heartbeat.
+// Only the phone talks: the app's own ROS 2 driver sends nothing either, so there is no way to ask the app to start streaming.
 std::string SensorStreamNode::read_frames() {
   std::vector<std::uint8_t> body;
+  const double begin = now();
+  bool first = true, before = false;  // no message on this connection yet · there were some on an earlier one
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    counts_.connected_at = begin;
+    before = counts_.any_at >= 0.0;
+  }
   for (;;) {
     std::array<std::uint8_t, 16> header{};
     if (!usb_.read(header.data(), header.size())) return UsbPort::kEnded;
@@ -76,7 +85,21 @@ std::string SensorStreamNode::read_frames() {
     if (size > kMaxFrame) return "unknown data on the app's port";
     body.resize(size);
     if (!usb_.read(body.data(), size)) return UsbPort::kEnded;
-    if (type != 200 || size < 4) continue;
+    if (type != 200 || size < 4) {
+      // After a replug the app may keep the connection alive without sending. A new connection is all this side can try; once, it must not get in the user's way
+      if (first && before && !renewed_ && now() - begin > kOnlyHeartbeats) {
+        renewed_ = true;
+        return "the app is connected but sends nothing - connecting once more";
+      }
+      continue;
+    }
+    renewed_ = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      counts_.any_at = now();
+      if (first && before) ++counts_.reconnects;
+    }
+    first = false;
     const std::uint32_t length = big_endian(body.data());
     if (length <= size - 4) on_message(body.data() + 4, length);
   }
@@ -134,6 +157,7 @@ void SensorStreamNode::publish_diagnostics() {
   status.hardware_id = "SensorStream";
   const auto add = [&status](std::string key, std::string value) { status.values.push_back({std::move(key), std::move(value)}); };
   const bool connected = usb_.is_connected();
+  const bool ever = counts.any_at >= 0.0, silent = !ever || time - counts.any_at > data_timeout_.value();
   add("connected", connected ? "true" : "false");
   std::string missing;
   bool all_off = true;
@@ -156,18 +180,31 @@ void SensorStreamNode::publish_diagnostics() {
   }
 
   status.level = 1;
+  std::string state = "streaming", since;
   if (!connected) {
     status.level = 2;
     status.message = usb_.trouble();
     if (status.message.empty()) status.message = "connecting";
+    state = ever ? "lost" : "starting";
+    if (ever) since = " (lost " + fixed(time - counts.any_at, 0) + " s ago, trying every second)";
   } else if (counts.bad != reported_.bad) {
     status.message = "messages with an unexpected form are dropped (bad_messages)";
+  } else if (!missing.empty() && silent) {
+    state = ever ? "lost" : "starting";
+    status.message = time - counts.connected_at <= data_timeout_.value() ? "connected, waiting for data"
+                     : ever ? "connected, but the app sends nothing any more - tap Start Streaming in the app again (unplugging can stop it)"
+                            : "connected, but the app sends nothing - turn on a sensor and tap Start Streaming in the app";
   } else if (!missing.empty()) {
     status.message = "connected, but no " + missing + " data - turn it on in the app";
   } else {
     status.level = 0;
     status.message = all_off ? "connected, everything is off" : "ok";
+    if (all_off) state = "stopped";
+    if (!all_off && counts.reconnects > 0) status.message += " (reconnected: " + std::to_string(counts.reconnects) + ")";
   }
+  add("state", state);  // as realsense_srf: starting, streaming, lost, stopped (on purpose: everything is off)
+  add("waiting", fixed(state == "lost" ? time - counts.any_at : 0.0, 1));  // s without data
+  add("reconnects", std::to_string(counts.reconnects));
   reported_ = counts;
   reported_at_ = time;
   if (status.message != said_) {
@@ -178,6 +215,7 @@ void SensorStreamNode::publish_diagnostics() {
       logger().warn("iPhone: %s", said_.c_str());
     }
   }
+  status.message += since;  // not in the log: it changes every second
   srf_engine::msgs::DiagnosticArray array;
   array.header.stamp = time;
   array.status.push_back(std::move(status));
