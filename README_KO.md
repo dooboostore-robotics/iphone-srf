@@ -8,11 +8,11 @@ ROS 2 스타일의 C++ 로보틱스 프레임워크 [srf](https://github.com/doo
 
 | 앱 | 만든 사람 | App Store | Node | 상태 |
 |---|---|---|---|---|
-| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (무료) | `iphone_srf::SensorStreamNode` | 폰을 대신하는 가짜로는 됩니다. **진짜 아이폰으로는 아직 확인하지 않았습니다.** |
+| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (무료) | `iphone_srf::SensorStreamNode` | 진짜 아이폰 (라이다 없는 기종, 2026-12-23) 에서 IMU 와 GPS 가 됩니다. 컬러는 그 폰에서 오지 않았습니다. 컬러 · 깊이 · 점구름은 폰을 대신하는 가짜로만 시험했습니다. |
 
 Yerim Lab 의 **Sensor-Stream** (id6783206955) 과 헷갈리지 마세요: 이름만 비슷한 다른 앱이고, 이 드라이버로는 되지 않습니다.
 
-단위 · 축 · 중력도 확인 전입니다 — [아는 것과 짐작한 것](#아는-것과-짐작한-것)을 보세요.
+그 폰에서 잰 것과 아직 짐작인 것: [아는 것과 짐작한 것](#아는-것과-짐작한-것).
 
 로봇에서 필요한 계층을 모두 담고 있습니다:
 
@@ -44,7 +44,7 @@ Yerim Lab 의 **Sensor-Stream** (id6783206955) 과 헷갈리지 마세요: 이�
 
 topic 이름은 앱의 ROS 2 드라이버와 같고, 빠르기와 깊이 크기는 앱의 스토어 설명에 있는 것입니다. 모두 같이 켜도 됩니다: 컬러 · 깊이를 30 Hz 로 받아도 IMU 는 제 빠르기로 옵니다 (가짜로 시험함, 진짜 케이블은 더 느립니다). 안 쓰는 것은 앱에서도 끄세요. 케이블 시간만 차지합니다.
 
-IMU 의 공분산은 0 (모름) 으로 두고, GPS 의 것은 폰이 보낸 그대로입니다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 이 -1 입니다. 앱이 카메라 내부값을 보내지 않으므로 내지 않습니다.
+가속도에는 ROS 의 약속 (REP 145) 대로 중력이 들어 있습니다: 가만히 두면 위쪽으로 약 9.8 m/s². IMU 의 공분산은 0 (모름) 으로 두고, GPS 의 것은 폰이 보낸 그대로입니다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 과 `linear_acceleration_covariance[0]` 이 -1 입니다: 중력을 넣지 못했다는 뜻입니다. 앱이 카메라 내부값을 보내지 않으므로 내지 않습니다.
 
 ## 시작하기
 
@@ -197,7 +197,7 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 ```
 
 - EKF 에는 IMU 말고 움직임을 재는 것 (`odom0`) 이 있어야 합니다. 폰만으로는 위치가 나오지 않습니다.
-- `EkfNode` 는 IMU 의 z 축 회전 속도를 온 그대로 쓰고 `imu_link` 를 보지 않습니다. 폰의 z 축이 위를 보게 붙이세요 (폰의 어느 쪽이 z 인지는 아래처럼 확인 전입니다).
+- `EkfNode` 는 IMU 의 z 축 회전 속도를 온 그대로 쓰고 `imu_link` 를 보지 않습니다. 폰의 z 축이 위를 보게 붙이세요 (화면이 위를 보게).
 - frame 을 보고 데이터를 쓰는 다른 곳에는 로봇에서 `imu_link` 까지의 고정 TF 가 필요합니다. 쓰는 쪽이 줍니다 (예: URDF 의 고정 관절).
 
 ### 시각
@@ -216,7 +216,7 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 
 | | 앱의 ROS 2 드라이버 소스에서 확인 | 짐작이거나 모르는 것 |
 |---|---|---|
-| IMU | 가속도 · 각속도 · 방향 (x y z w) 이 따로 온다 | **단위**: rad/s 와 m/s² 로 봅니다. 그 드라이버가 값을 그대로 `sensor_msgs/Imu` 에 넣기 때문입니다. **중력**: 모릅니다. 폰을 가만히 두고 `diagnostics` 의 `acceleration` 이 약 9.8 이면 들어 있고 약 0 이면 빠져 있습니다. **축**: 모릅니다. 방향이 무엇을 기준으로 하는지도 모릅니다 |
+| IMU | 가속도 · 각속도 · 방향 (x y z w) 이 따로 온다 | 진짜 아이폰에서 쟀습니다: 각속도는 폰의 축 (x 오른쪽, y 폰의 위쪽, z 화면 밖) 둘레의 rad/s 이고, 방향의 변화와 1 % 안으로 맞습니다. 방향은 z 가 위입니다. **앱은 가속도를 g 단위로, 부호를 반대로, 중력을 빼고 보냅니다.** node 가 중력이 든 m/s² 로 바꿉니다. 부호는 y 와 위아래에서 봤고 x 도 같다고 봅니다. 50 Hz. 방향의 yaw 는 기준이 없습니다 |
 | 컬러 | 드라이버가 바이트를 JPEG 로 그대로, frame `color_image` 로 낸다 | 그림의 위쪽이 어디인지 |
 | 깊이 | 픽셀에 2 바이트, `16UC1` 로, 폰이 보낸 frame 이름으로 낸다 | **단위**: 밀리미터로 봅니다 (ROS 와 srf 의 `16UC1` 약속). little endian, 위 줄부터, 0 = 못 잼 |
 | 점구름 | `sensor_msgs/PointCloud2` 와 같은 필드 | 어떤 필드가 있는지, 단위 (미터), 축 |
@@ -279,7 +279,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | 폰의 시계 | 5000 초에서 시작, 20 ppm 빠름 | 가정 |
 | 지연 | 3 ms + 흔들림 (σ 2 ms), 다만 시뮬레이션 한 걸음 (10 ms) 보다 짧지 않음 | 가정 |
 | GPS | 로봇의 참 위치를 `options.gps_origin` (북위 45°, 동경 10°, 100 m. x 가 동쪽) 둘레에 놓은 것. 오차는 1분쯤에 걸쳐 떠돈다: 옆으로 σ 3 m, 위로 6 m | 가정: 하늘이 트인 곳 |
-| 가속도의 중력 | 빠짐, `options.gravity = true` 면 들어감 | 진짜 앱은 모름: App Store 의 리뷰 하나가 넣는 기능을 부탁함 |
+| 가속도 | g 단위, 부호 반대, 중력 없음 | 진짜 아이폰에서 잰 대로 |
 | 방향 | 기울기는 참값, 방위는 아무 데서나 시작 | 가정 |
 
 모두 옵션입니다 (`options.phone`: srf-simulator 의 `sensors/phone_imu.hpp`). `noisy = false` 면 잡음이 꺼집니다. seed 가 같으면 값도 같습니다. `imu/data` 의 시각은 0.3 배속에서 5 배속까지 늘 10 ms 늦었습니다. 20 배속에서는 컴퓨터가 50 ms 만 멈칫해도 node 에게는 1 초라 시각 하나가 튈 수 있습니다. `sim/` 은 srf-simulator 에 그 헤더가 있을 때만 빌드됩니다.

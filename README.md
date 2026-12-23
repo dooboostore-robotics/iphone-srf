@@ -8,11 +8,11 @@ iPhone driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2�
 
 | App | Made by | App Store | Node | State |
 |---|---|---|---|---|
-| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (free) | `iphone_srf::SensorStreamNode` | Works against a stand-in for the phone. **Not yet tried with a real iPhone.** |
+| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (free) | `iphone_srf::SensorStreamNode` | IMU and GPS work on a real iPhone (no lidar, 2026-12-23). Color did not arrive from it; color, depth and point cloud are tested against a stand-in only. |
 
 Do not mix it up with **Sensor-Stream** by Yerim Lab (id6783206955): a different app that does not work with this driver.
 
-Units, axes and gravity are not confirmed either — see [What is known and what is assumed](#what-is-known-and-what-is-assumed).
+What was measured on it and what is still assumed: [What is known and what is assumed](#what-is-known-and-what-is-assumed).
 
 It ships the layers you need on a robot:
 
@@ -44,7 +44,7 @@ It ships the layers you need on a robot:
 
 The topic names are those of the app's own ROS 2 driver; the rates and the depth size are from its store page. Everything can run at once: the IMU keeps its pace next to 30 Hz of color and depth (tested with the stand-in; a real cable is slower). Turn off what you do not use in the app as well, it only takes cable time.
 
-The covariances of the IMU are left at zero (unknown), those of the GPS are the phone's; `orientation_covariance[0]` is -1 when the phone sends no orientation. No camera intrinsics are sent, so none are published.
+The acceleration includes gravity, as ROS expects (REP 145): about 9.8 m/s² upwards at rest. The covariances of the IMU are left at zero (unknown), those of the GPS are the phone's; without an orientation from the phone, `orientation_covariance[0]` is -1 and so is `linear_acceleration_covariance[0]`: gravity could not be added. No camera intrinsics are sent, so none are published.
 
 ## Getting started
 
@@ -216,7 +216,7 @@ Values are passed on as they come. Check the right-hand column with your phone b
 
 | | From the source of the app's ROS 2 driver | Assumed, or not known |
 |---|---|---|
-| IMU | Acceleration, angular velocity and orientation (x y z w) are separate fields | **Units**: taken to be rad/s and m/s², because that driver copies them into `sensor_msgs/Imu` unchanged. **Gravity**: not known. With the phone at rest, `acceleration` in `diagnostics` is about 9.8 if it is included and about 0 if not. **Axes**: not known, nor what the orientation is relative to |
+| IMU | Acceleration, angular velocity and orientation (x y z w) are separate fields | Measured on a real iPhone: turn rates in rad/s about the phone's axes (x right, y to its top, z out of the screen), which match the change of the orientation within 1 %; the orientation has z up. **The app sends the acceleration in g, with the opposite sign and without gravity**; the node turns it into m/s² with gravity. The sign was seen along y and vertically; x is taken to be the same. 50 Hz. The orientation's heading is arbitrary |
 | Color | The driver passes the bytes on as JPEG, in the frame `color_image` | Which way up the picture is |
 | Depth | 2 bytes a pixel, published as `16UC1`, in the frame the phone names | **Unit**: taken to be millimetres, as ROS and srf expect of `16UC1`. Little endian, rows from the top. 0 = no measurement |
 | Point cloud | The same fields as `sensor_msgs/PointCloud2` | Which fields it has, unit (metres) and axes |
@@ -278,7 +278,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | Bias at the start | σ 0.002 rad/s, 0.05 m/s² | assumed |
 | The phone's clock | starts at 5000 s, 20 ppm fast | assumed |
 | Delay | 3 ms + jitter (σ 2 ms), but never less than one simulation step (10 ms) | assumed |
-| Gravity in the acceleration | left out; `options.gravity = true` puts it in | not known for the real app: a review in the App Store asks for a way to include it |
+| Acceleration | in g, opposite in sign, without gravity | as measured on a real iPhone |
 | Orientation | true tilt, heading from an arbitrary start | assumed |
 | GPS | the robot's true position around `options.gps_origin` (45° N 10° E, 100 m; x is east), with an error that wanders within about a minute: σ 3 m across, 6 m up | assumed: open sky |
 

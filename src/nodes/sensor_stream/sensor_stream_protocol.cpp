@@ -1,5 +1,7 @@
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
 
+#include "srf_engine/math.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -153,13 +155,13 @@ std::optional<msgs::Imu> parse_imu(const std::uint8_t* data, std::size_t size) {
   msgs::Imu imu;
   imu.orientation.w = 1.0;
   imu.orientation_covariance[0] = -1.0;
-  const bool whole = for_each_field_of(1, data, size, [&imu](std::uint64_t field, std::uint64_t value, const std::uint8_t* body, std::size_t length) {
+  msgs::Vector3 sent;  // Core Motion's userAcceleration: in g, opposite in sign to ROS, without gravity
+  const bool whole = for_each_field_of(1, data, size, [&imu, &sent](std::uint64_t field, std::uint64_t value, const std::uint8_t* body, std::size_t length) {
     if (field == 1 && body == nullptr) imu.header.stamp = seconds(value);
     if (body == nullptr) return true;
-    auto& a = imu.linear_acceleration;
     auto& w = imu.angular_velocity;
     auto& q = imu.orientation;
-    if (field == 2) return read_floats<3>(body, length, {&a.x, &a.y, &a.z});
+    if (field == 2) return read_floats<3>(body, length, {&sent.x, &sent.y, &sent.z});
     if (field == 3) return read_floats<3>(body, length, {&w.x, &w.y, &w.z});
     if (field == 4) {
       imu.orientation_covariance[0] = 0.0;
@@ -167,6 +169,14 @@ std::optional<msgs::Imu> parse_imu(const std::uint8_t* data, std::size_t size) {
     }
     return true;
   });
+  constexpr double kG = 9.80665;  // m/s²
+  msgs::Vector3 gravity;          // what an accelerometer at rest reads: +g upwards (REP 145)
+  if (imu.orientation_covariance[0] < 0.0) {
+    imu.linear_acceleration_covariance[0] = -1.0;  // which way is up is not known: gravity stays out
+  } else {
+    gravity = srf_engine::math::rotate(srf_engine::math::conjugate(imu.orientation), {0.0, 0.0, kG});
+  }
+  imu.linear_acceleration = {gravity.x - kG * sent.x, gravity.y - kG * sent.y, gravity.z - kG * sent.z};
   return whole && imu.header.stamp > 0.0 ? std::optional(imu) : std::nullopt;
 }
 

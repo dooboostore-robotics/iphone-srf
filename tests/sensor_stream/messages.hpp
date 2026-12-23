@@ -11,8 +11,8 @@ using namespace iphone_srf::sim::sensor_stream;
 
 inline constexpr std::uint64_t kStamp = 5'000'000'000;  // 5 s on the phone's clock
 
-// acceleration z 9.5, angular velocity x 0.1 and z -1.5, no orientation
-inline std::string imu() { return bytes(1, number(1, kStamp) + bytes(2, reals<3>({0, 0, 9.5})) + bytes(3, reals<3>({0.1, 0, -1.5}))); }
+// acceleration z 0.5 (in g, as the app sends it), angular velocity x 0.1 and z -1.5, no orientation
+inline std::string imu() { return bytes(1, number(1, kStamp) + bytes(2, reals<3>({0, 0, 0.5})) + bytes(3, reals<3>({0.1, 0, -1.5}))); }
 
 // The start of a 640 × 480 JPEG: an APP0 segment, then the frame header. The message itself claims another size
 inline std::string color() {

@@ -34,14 +34,11 @@ void SimulatedSensorStream::step(double time) {
   if (mount_ == nullptr) return;
   std::string out;
   for (const auto& r : imu_.step(time, *mount_)) {
-    const auto acceleration = [this](const auto& v) {
-      const double g = options_.gravity ? 1.0 : 0.0;
-      return msgs::Vector3{v.acceleration.x + g * v.gravity.x, v.acceleration.y + g * v.gravity.y, v.acceleration.z + g * v.gravity.z};
-    };
-    const auto a = acceleration(r.measured);
+    constexpr double kG = -9.80665;  // the app sends g, with the opposite sign and without gravity
+    const auto& a = r.measured.acceleration;
     const auto& w = r.measured.angular_velocity;
     const auto q = srf_engine::math::multiply(heading_, r.measured.orientation);
-    out += sensor_stream::frame(sensor_stream::imu(static_cast<std::uint64_t>(std::llround(r.phone_time * 1e9)), {a.x, a.y, a.z}, {w.x, w.y, w.z}, {q.x, q.y, q.z, q.w}));
+    out += sensor_stream::frame(sensor_stream::imu(static_cast<std::uint64_t>(std::llround(r.phone_time * 1e9)), {a.x / kG, a.y / kG, a.z / kG}, {w.x, w.y, w.z}, {q.x, q.y, q.z, q.w}));
     if (r.phone_time >= gps_next_) {
       gps_next_ = std::floor(r.phone_time) + 1.0;
       out += fix(r.phone_time);
@@ -50,7 +47,8 @@ void SimulatedSensorStream::step(double time) {
     msgs::Imu truth;
     truth.header.stamp = r.time;
     truth.angular_velocity = r.truth.angular_velocity;
-    truth.linear_acceleration = acceleration(r.truth);
+    const auto &moving = r.truth.acceleration, &gravity = r.truth.gravity;
+    truth.linear_acceleration = {moving.x + gravity.x, moving.y + gravity.y, moving.z + gravity.z};
     truth.orientation = r.truth.orientation;
     truth_(truth);
   }

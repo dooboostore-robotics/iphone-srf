@@ -124,7 +124,6 @@ SRF_TEST(simulated_sensor_stream_serves_a_node_that_starts_later) {
 SRF_TEST(simulated_sensor_stream_sends_what_the_app_sends) {
   iphone_srf::sim::SimulatedSensorStreamOptions options;
   options.phone.rpy = {0.5 * M_PI, 0.0, 0.0};  // the screen looks to the robot's right, its top points up
-  options.gravity = false;  // the default
   Rig rig(options);
   std::vector<msgs::Imu> truths;
   rig.phone.set_truth_callback([&](const msgs::Imu& m) { truths.push_back(m); });
@@ -134,8 +133,8 @@ SRF_TEST(simulated_sensor_stream_sends_what_the_app_sends) {
   if (messages.empty() || truths.empty()) return;
   const auto& m = messages.back();
   CHECK_NEAR(kRamp * 3.0, m.angular_velocity.y, 0.02);  // the robot's up = the phone's y
-  CHECK_NEAR(0.0, m.linear_acceleration.y, 0.3);
-  CHECK_NEAR(0.0, truths.back().linear_acceleration.y, 1e-3);
+  CHECK_NEAR(9.80665, m.linear_acceleration.y, 0.3);
+  CHECK_NEAR(9.80665, truths.back().linear_acceleration.y, 1e-3);
   // The orientation tells which way is up, whatever its heading
   const auto up = srf_engine::math::rotate(srf_engine::math::conjugate(m.orientation), {0.0, 0.0, 1.0});
   CHECK_NEAR(1.0, up.y, 1e-6);

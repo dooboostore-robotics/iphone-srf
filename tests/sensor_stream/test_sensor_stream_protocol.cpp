@@ -30,7 +30,8 @@ SRF_TEST(sensor_stream_imu_is_decoded) {
   CHECK(imu.has_value());
   if (!imu) return;
   CHECK_NEAR(5.0, imu->header.stamp, 1e-9);
-  CHECK_NEAR(9.5, imu->linear_acceleration.z, 1e-6);
+  CHECK_NEAR(-0.5 * 9.80665, imu->linear_acceleration.z, 1e-6);
+  CHECK_NEAR(-1.0, imu->linear_acceleration_covariance[0], 1e-12);  // no gravity in it
   CHECK_NEAR(0.1, imu->angular_velocity.x, 1e-6);
   CHECK_NEAR(0.0, imu->angular_velocity.y, 1e-12);
   CHECK_NEAR(-1.5, imu->angular_velocity.z, 1e-6);
@@ -43,6 +44,22 @@ SRF_TEST(sensor_stream_imu_is_decoded) {
   CHECK_NEAR(1.0, turned->orientation.z, 1e-12);
   CHECK_NEAR(0.0, turned->orientation.w, 1e-12);
   CHECK_NEAR(0.0, turned->orientation_covariance[0], 1e-12);
+}
+
+// Measured on a real iPhone (2026-12-23): pushed towards its top it sends y -0.38, and 0 at rest
+SRF_TEST(sensor_stream_acceleration_is_what_ros_expects) {
+  using namespace messages;
+  const double half = std::sqrt(0.5);
+  const auto read = [](std::array<double, 3> sent, std::array<double, 4> q) {
+    return parse(stream::parse_imu, bytes(1, number(1, kStamp) + bytes(2, reals(sent)) + bytes(4, reals(q)))).value_or(srf_engine::msgs::Imu{});
+  };
+  const auto pushed = read({0, -0.38, 0}, {0, 0, 0, 1});  // screen up
+  CHECK_NEAR(0.38 * 9.80665, pushed.linear_acceleration.y, 1e-6);
+  CHECK_NEAR(9.80665, pushed.linear_acceleration.z, 1e-6);
+  CHECK_NEAR(0.0, pushed.linear_acceleration_covariance[0], 1e-12);
+  const auto upright = read({0, 0, 0}, {half, 0, 0, half});  // standing on its bottom edge: y points up
+  CHECK_NEAR(9.80665, upright.linear_acceleration.y, 1e-5);
+  CHECK_NEAR(0.0, upright.linear_acceleration.z, 1e-5);
 }
 
 SRF_TEST(sensor_stream_images_and_points_are_decoded) {

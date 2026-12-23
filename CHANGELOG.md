@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
+IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud only against a stand-in usbmuxd.
 
 ### Changed
 
@@ -15,6 +15,7 @@ Not yet tried with a real iPhone: tested against a stand-in usbmuxd.
 
 ### Fixed
 
+- `imu/data`: the acceleration was 9.8 times too small, had the opposite sign and lacked gravity. The app sends g the way Core Motion does (measured on a real iPhone); it is now m/s² with gravity (REP 145). `imu_gravity_removed` of srf-localization's `visual_odometry` is no longer needed for the iPhone. The simulated phone sends what the real one sends; its option `gravity` is gone.
 - `SensorStreamNode` no longer reports "the app closed the connection…" on `diagnostics` and in the log while it is being destroyed.
 
 ### Added

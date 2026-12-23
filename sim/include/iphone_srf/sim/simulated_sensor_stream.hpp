@@ -23,9 +23,6 @@ namespace iphone_srf::sim {
 
 struct SimulatedSensorStreamOptions {
   srf_simulator::sensors::PhoneImuOptions phone;
-  // Whether the acceleration includes gravity is not known (README "What is known and what is assumed"). Left out by
-  // default: the only hint is a review in the App Store that asks for a way to include it.
-  bool gravity = false;
   // Where the simulation's origin lies: latitude, longitude (degrees), altitude (m). x is east, y north. Not a real place of anybody
   std::array<double, 3> gps_origin{45.0, 10.0, 100.0};
   double gps_error = 3.0;  // m: σ of the error, which wanders within about a minute (assumed: open sky). Twice as much upwards
@@ -41,7 +38,7 @@ class SimulatedSensorStream final : public srf_simulator::SimPlugin {
   void step(double time);                                                    // each simulation step (initialize() sees to it)
 
   [[nodiscard]] const std::string& usbmuxd_socket() const { return usbmuxd_.path; }
-  // What a perfect sensor would have sent, at its true time on the simulation clock (simulation thread)
+  // What the node would publish from a perfect sensor, at its true time on the simulation clock (simulation thread)
   void set_truth_callback(std::function<void(const srf_engine::msgs::Imu&)> callback) { truth_ = std::move(callback); }
 
  private:
