@@ -215,7 +215,7 @@ export function init(host) {
       show();
     }
   });
-  window.addEventListener('robot-focus', () => { latest = null; fix = null; chart.clear(); show(); });  // several robots: show the one in focus
+  window.addEventListener('app-reference', () => { latest = null; fix = null; chart.clear(); show(); });  // several robots: show the one in focus
   setInterval(show, 1000);
   show();
 }
