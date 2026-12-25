@@ -73,11 +73,11 @@ struct IphoneQtPlugin::State {
     using srf_viz::core::axis_lines;
     std::vector<srf_viz::core::TimeChartLine> rates;
     for (const auto& stream : kStreams) rates.push_back({srf_viz::tr(stream.label), stream.color});
-    chart->add_cell({.title = srf_viz::tr("acceleration"), .unit = "m/s²", .lines = axis_lines(), .min_range = 2.0});
-    chart->add_cell({.title = srf_viz::tr("turning"), .unit = "°/s", .lines = axis_lines(), .min_range = 10.0, .digits = 1});
-    chart->add_cell({.title = srf_viz::tr("orientation"), .unit = "°", .lines = axis_lines("roll", "pitch", "yaw"), .min_range = 10.0, .wrap = 360.0, .digits = 1});
-    chart->add_cell({.title = srf_viz::tr("messages per second"), .unit = "Hz", .lines = std::move(rates), .gap = 3.0, .min_range = 10.0, .floor = 0.0, .digits = 1});
-    chart->add_cell({.title = srf_viz::tr("GPS error (σ)"), .unit = "m", .lines = {{srf_viz::tr("sideways"), 0xcdd6e4}, {srf_viz::tr("upward"), 0xf0b35a}}, .gap = 5.0, .min_range = 5.0, .floor = 0.0, .digits = 1, .optional = true});
+    chart->add_cell({.title = srf_viz::tr("iphone-srf.common.acceleration"), .unit = "m/s²", .lines = axis_lines(), .min_range = 2.0});
+    chart->add_cell({.title = srf_viz::tr("iphone-srf.common.turning"), .unit = "°/s", .lines = axis_lines(), .min_range = 10.0, .digits = 1});
+    chart->add_cell({.title = srf_viz::tr("iphone-srf.iphone.orientation"), .unit = "°", .lines = axis_lines("roll", "pitch", "yaw"), .min_range = 10.0, .wrap = 360.0, .digits = 1});
+    chart->add_cell({.title = srf_viz::tr("iphone-srf.iphone.messages_per_second"), .unit = "Hz", .lines = std::move(rates), .gap = 3.0, .min_range = 10.0, .floor = 0.0, .digits = 1});
+    chart->add_cell({.title = srf_viz::tr("iphone-srf.iphone.gps_error"), .unit = "m", .lines = {{srf_viz::tr("iphone-srf.iphone.sideways"), 0xcdd6e4}, {srf_viz::tr("iphone-srf.iphone.upward"), 0xf0b35a}}, .gap = 5.0, .min_range = 5.0, .floor = 0.0, .digits = 1, .optional = true});
   }
   std::optional<srf_engine::msgs::DiagnosticStatus> current() {  // not older than 3 s
     std::lock_guard<std::mutex> lock(mutex);
@@ -124,7 +124,7 @@ struct IphoneQtPlugin::State {
   QString place() {
     std::lock_guard<std::mutex> lock(mutex);
     if (!fix || Clock::now() - fix_at > std::chrono::seconds(5)) return "-";
-    if (fix->status.status < 0) return QObject::tr("no fix");
+    if (fix->status.status < 0) return QObject::tr("iphone-srf.iphone.no_fix");
     return QString("%1, %2").arg(fix->latitude, 0, 'f', 6).arg(fix->longitude, 0, 'f', 6) + (std::isfinite(fix->altitude) ? QString(" · %1 m").arg(fix->altitude, 0, 'f', 1) : QString());
   }
 };
@@ -144,7 +144,7 @@ void IphoneQtPlugin::toggle(std::size_t stream) {
   std::string error;
   const bool ok = host_->model().set_parameters(node_, {{kStreams[stream].parameter, srf_engine::ParamValue{!on}}}, error);
   host_->window().statusBar()->showMessage(
-      QString("%1: %2").arg(QObject::tr(kStreams[stream].panel), ok ? (!on ? QObject::tr("on") : QObject::tr("off")) : QString::fromStdString(error)), 4000);
+      QString("%1: %2").arg(QObject::tr(kStreams[stream].panel), ok ? (!on ? QObject::tr("iphone-srf.iphone.on") : QObject::tr("iphone-srf.iphone.off")) : QString::fromStdString(error)), 4000);
 }
 
 void IphoneQtPlugin::initialize(srf_viz::qt::VizHost& host) {
@@ -201,21 +201,21 @@ void IphoneQtPlugin::add_dock() {
   grid->setContentsMargins(8, 8, 8, 8);
   grid->setHorizontalSpacing(8);
   grid->setVerticalSpacing(3);
-  status_ = add_row(*grid, panel, srf_viz::i18n::tr_later("status"));
+  status_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.iphone.status"));
   for (std::size_t i = 0; i < kStreams.size(); ++i) rates_[i] = add_row(*grid, panel, kStreams[i].panel);
-  turning_ = add_row(*grid, panel, srf_viz::i18n::tr_later("turning"));
-  acceleration_ = add_row(*grid, panel, srf_viz::i18n::tr_later("acceleration"));
-  bad_ = add_row(*grid, panel, srf_viz::i18n::tr_later("bad messages"));
-  age_ = add_row(*grid, panel, srf_viz::i18n::tr_later("sample age"));
-  clock_ = add_row(*grid, panel, srf_viz::i18n::tr_later("clock offset"));
-  position_ = add_row(*grid, panel, srf_viz::i18n::tr_later("position"));
-  imu_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("imu topic"), "sensor_msgs/Imu", QString::fromStdString(imu_topic_), "iphone.imu"}, panel);
+  turning_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.common.turning"));
+  acceleration_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.common.acceleration"));
+  bad_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.common.bad_messages"));
+  age_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.common.sample_age"));
+  clock_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.common.clock_offset"));
+  position_ = add_row(*grid, panel, srf_viz::i18n::tr_later("iphone-srf.iphone.position"));
+  imu_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("iphone-srf.iphone.imu_topic"), "sensor_msgs/Imu", QString::fromStdString(imu_topic_), "iphone.imu"}, panel);
   QObject::connect(imu_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) { state_->chart->clear(); listen_imu(topic.toStdString()); });
   grid->addWidget(imu_picker_, grid->rowCount(), 0, 1, 2);
-  gps_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("gps topic"), "sensor_msgs/NavSatFix", QString::fromStdString(gps_topic_), "iphone.gps"}, panel);
+  gps_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("iphone-srf.iphone.gps_topic"), "sensor_msgs/NavSatFix", QString::fromStdString(gps_topic_), "iphone.gps"}, panel);
   QObject::connect(gps_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) { state_->chart->clear(); listen_gps(topic.toStdString()); });
   grid->addWidget(gps_picker_, grid->rowCount(), 0, 1, 2);
-  color_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("color topic"), "sensor_msgs/Image", QString::fromStdString(color_topic_), "iphone.color"}, panel);
+  color_picker_ = new srf_viz::qt::TopicPicker(host_->model(), {QObject::tr("iphone-srf.iphone.color_topic"), "sensor_msgs/Image", QString::fromStdString(color_topic_), "iphone.color"}, panel);
   QObject::connect(color_picker_, &srf_viz::qt::TopicPicker::changed, dock_, [this](const QString& topic) {
     (void)topic;
     color_.cancel();
@@ -226,7 +226,7 @@ void IphoneQtPlugin::add_dock() {
   auto* buttons = new QGridLayout;
   for (std::size_t i = 0; i < kStreams.size(); ++i) {
     buttons_[i] = new QPushButton(QObject::tr(kStreams[i].panel), panel);
-    buttons_[i]->setToolTip(QObject::tr("%1 parameter %2").arg(QString::fromStdString(node_), kStreams[i].parameter));
+    buttons_[i]->setToolTip(QObject::tr("iphone-srf.iphone.parameter").arg(QString::fromStdString(node_), kStreams[i].parameter));
     QObject::connect(buttons_[i], &QPushButton::clicked, dock_, [this, i] { toggle(i); });
     buttons->addWidget(buttons_[i], static_cast<int>(i) / 3, static_cast<int>(i) % 3);  // all in one row would widen the dock
   }
@@ -314,7 +314,7 @@ void IphoneQtPlugin::refresh_tab() {
   }
   QString notice = QString::fromStdString(trouble(status, status_name_, node_));
   if (status && notice.isEmpty() && imu_picker_->available() == false)
-    notice = QObject::tr("Nobody publishes %1 now. Choose another topic in the %2 panel on the right").arg(imu_picker_->topic(), "iPhone");
+    notice = QObject::tr("iphone-srf.iphone.nobody_publishes_now_choose_another").arg(imu_picker_->topic(), "iPhone");
   chart_->set_notice(notice);
   attitude_->set(notice.isEmpty() ? orientation : std::nullopt);
   now_->setText(status ? QString::fromStdString(status->message).toHtmlEscaped() : QString());
@@ -330,7 +330,7 @@ void IphoneQtPlugin::refresh() {
   }
   const auto status = state_->current();
   if (!status) {
-    status_->setText("<span style='color:#8e9bb0'>" + QObject::tr("no data (%1)").arg(QString::fromStdString(status_name_).toHtmlEscaped()) + "</span>");
+    status_->setText("<span style='color:#8e9bb0'>" + QObject::tr("iphone-srf.iphone.no_data").arg(QString::fromStdString(status_name_).toHtmlEscaped()) + "</span>");
     for (QLabel* label : rates_) label->setText("-");
     for (QLabel* label : {turning_, acceleration_, bad_, age_, clock_, position_}) label->setText("-");
     return;
@@ -340,16 +340,16 @@ void IphoneQtPlugin::refresh() {
                        .arg(level_color(status->level), QString::fromStdString(status->message.empty() ? "-" : status->message).toHtmlEscaped()));
   for (std::size_t i = 0; i < kStreams.size(); ++i) {
     const QString rate = get(kStreams[i].rate);
-    rates_[i]->setText(rate == "off" ? QObject::tr("off") : QString("<b>%1 Hz</b>").arg(rate));
-    buttons_[i]->setText((rate == "off" ? QObject::tr("%1 on") : QObject::tr("%1 off")).arg(QObject::tr(kStreams[i].panel)));
+    rates_[i]->setText(rate == "off" ? QObject::tr("iphone-srf.iphone.off") : QString("<b>%1 Hz</b>").arg(rate));
+    buttons_[i]->setText((rate == "off" ? QObject::tr("iphone-srf.iphone.on_2") : QObject::tr("iphone-srf.iphone.off_2")).arg(QObject::tr(kStreams[i].panel)));
   }
   turning_->setText(QString("<b>%1 °/s</b>").arg(get("angular_speed")));
   acceleration_->setText(QString("<b>%1 m/s²</b>").arg(get("acceleration")));
   bad_->setText(get("bad_messages"));
-  age_->setText(QObject::tr("%1 s · connected %2").arg(get("sample_age"), get("connected")));
+  age_->setText(QObject::tr("iphone-srf.iphone.s_connected").arg(get("sample_age"), get("connected")));
   const QString clock = get("clock_offset");
   clock_->setText(clock == "-" ? clock : QString("%1 s").arg(clock.toDouble(), 0, 'f', 3));
-  position_->setText(get("gps_rate") == "off" ? QObject::tr("off") : state_->place());
+  position_->setText(get("gps_rate") == "off" ? QObject::tr("iphone-srf.iphone.off") : state_->place());
 }
 
 void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string node, std::string imu_topic, std::string gps_topic, std::string color_topic) {

@@ -44,4 +44,4 @@ if(TARGET srf_viz::tui AND TARGET iphone_srf_viz_core AND NOT TARGET iphone_srf_
   endif()
 endif()
 
-srf_engine_translations(iphone_srf_viz_core iphone_srf_viz_qt iphone_srf_viz_web)  # ../lang/ko.json
+srf_engine_translations(iphone_srf_viz_core iphone_srf_viz_qt iphone_srf_viz_web)  # ../artifacts/lang

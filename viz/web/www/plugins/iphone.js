@@ -5,7 +5,6 @@
 //     enable_* parameters through params/set; the state comes back in the same status).
 // Module URL options: ?status=<diagnostics name> · ?node=<SensorStreamNode> · ?imu=<imu topic> · ?gps=<gps topic> · ?color=<compressed color topic>
 import { tr } from '../i18n.js';
-import { axisLines } from './time_chart.js';
 import { button, buttonRow, element, row, setLevel } from './util.js';
 
 const params = new URL(import.meta.url).searchParams;
@@ -19,9 +18,9 @@ const LEVELS = ['ok', 'warn', 'bad'];
 const NO_DATA = 3000;  // ms
 const STREAMS = [  // [diagnostics key ("off" when switched off), parameter, label, line of the rate graph]
   ['imu_rate', 'enable_imu', 'imu', { name: 'IMU', color: '#cdd6e4' }],
-  ['color_rate', 'enable_color', tr('color'), { name: tr('color'), color: '#f0b35a' }],
-  ['depth_rate', 'enable_depth', tr('depth'), { name: tr('depth'), color: '#b48cff' }],
-  ['pointcloud_rate', 'enable_pointcloud', tr('point cloud'), { name: tr('point cloud'), color: '#2fa8b5' }],
+  ['color_rate', 'enable_color', tr('iphone-srf.common.color'), { name: tr('iphone-srf.common.color'), color: '#f0b35a' }],
+  ['depth_rate', 'enable_depth', tr('iphone-srf.common.depth'), { name: tr('iphone-srf.common.depth'), color: '#b48cff' }],
+  ['pointcloud_rate', 'enable_pointcloud', tr('iphone-srf.common.point_cloud'), { name: tr('iphone-srf.common.point_cloud'), color: '#2fa8b5' }],
   ['gps_rate', 'enable_gps', 'gps', { name: 'GPS', color: '#9ccc65' }],
 ];
 
@@ -53,15 +52,15 @@ export function init(host) {
 
   // ---- right panel: status, then the switches ----
   const body = host.addPanel('iPhone');
-  const status = row(body, tr('status'));
+  const status = row(body, tr('iphone-srf.iphone.status'));
   const rates = STREAMS.map(([, , label]) => row(body, label));
-  const turning = row(body, tr('turning'));
-  const acceleration = row(body, tr('acceleration'));
-  const bad = row(body, tr('bad messages'));
-  const age = row(body, tr('sample age'));
-  const clock = row(body, tr('clock offset'));
+  const turning = row(body, tr('iphone-srf.common.turning'));
+  const acceleration = row(body, tr('iphone-srf.common.acceleration'));
+  const bad = row(body, tr('iphone-srf.common.bad_messages'));
+  const age = row(body, tr('iphone-srf.common.sample_age'));
+  const clock = row(body, tr('iphone-srf.common.clock_offset'));
   for (const node of [...rates, turning, acceleration]) node.style.fontWeight = '600';
-  const position = row(body, tr('position'));
+  const position = row(body, tr('iphone-srf.iphone.position'));
   const buttons = buttonRow(body);
   const toggles = STREAMS.map(([key, param, label]) => {
     const b = button(buttons, label, async () => {
@@ -71,9 +70,9 @@ export function init(host) {
         .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
       const result = (r.results || [])[0] || {};
-      host.toast?.(result.successful ? `${label}: ${next ? tr('on') : tr('off')}` : `${label}: ${result.reason || tr('failed')}`);
+      host.toast?.(result.successful ? `${label}: ${next ? tr('iphone-srf.iphone.on') : tr('iphone-srf.iphone.off')}` : `${label}: ${result.reason || tr('iphone-srf.iphone.failed_2')}`);
     });
-    b.title = tr('%s parameter %s', NODE, param);
+    b.title = tr('iphone-srf.iphone.parameter_2', NODE, param);
     return b;
   });
 
@@ -91,11 +90,11 @@ export function init(host) {
   content.append(chart);
   bar.append(element('span', 'title', 'iPhone'), now, chart.controls);
   const cells = {
-    acceleration: chart.cell({ title: tr('acceleration'), unit: 'm/s²', lines: axisLines(), minRange: 2 }),
-    turning: chart.cell({ title: tr('turning'), unit: '°/s', lines: axisLines(), minRange: 10, digits: 1 }),
-    orientation: chart.cell({ title: tr('orientation'), unit: '°', lines: axisLines('roll', 'pitch', 'yaw'), minRange: 10, wrap: 360, digits: 1 }),
-    rate: chart.cell({ title: tr('messages per second'), unit: 'Hz', lines: STREAMS.map(([, , , line]) => line), gap: 3, minRange: 10, floor: 0, digits: 1 }),
-    gps: chart.cell({ title: tr('GPS error (σ)'), unit: 'm', lines: [{ name: tr('sideways'), color: '#cdd6e4' }, { name: tr('upward'), color: '#f0b35a' }], gap: 5, minRange: 5, floor: 0, digits: 1, optional: true }),
+    acceleration: chart.cell({ title: tr('iphone-srf.common.acceleration'), unit: 'm/s²', lines: [{ name: 'x' }, { name: 'y' }, { name: 'z' }], minRange: 2 }),
+    turning: chart.cell({ title: tr('iphone-srf.common.turning'), unit: '°/s', lines: [{ name: 'x' }, { name: 'y' }, { name: 'z' }], minRange: 10, digits: 1 }),
+    orientation: chart.cell({ title: tr('iphone-srf.iphone.orientation'), unit: '°', lines: [{ name: 'roll' }, { name: 'pitch' }, { name: 'yaw' }], minRange: 10, wrap: 360, digits: 1 }),
+    rate: chart.cell({ title: tr('iphone-srf.iphone.messages_per_second'), unit: 'Hz', lines: STREAMS.map(([, , , line]) => line), gap: 3, minRange: 10, floor: 0, digits: 1 }),
+    gps: chart.cell({ title: tr('iphone-srf.iphone.gps_error'), unit: 'm', lines: [{ name: tr('iphone-srf.iphone.sideways'), color: '#cdd6e4' }, { name: tr('iphone-srf.iphone.upward'), color: '#f0b35a' }], gap: 5, minRange: 5, floor: 0, digits: 1, optional: true }),
   };
   const side = element('div', 'iphone-side'), pose = element('div');
   side.append(pose);
@@ -106,10 +105,10 @@ export function init(host) {
 
   // Why there is nothing to see, and what to do about it ('' = all is well)
   const trouble = () => {
-    if (!fresh()) return tr('%s sends no values. Check that the node %s runs on the chosen robot', NAME, NODE);
-    if (get('connected') !== 'true') return tr('%s is not connected: %s', NAME, latest.message);
-    if (get('imu_rate') === 'off') return tr('The IMU is off. Turn it on with the imu button in the iPhone panel on the right');
-    if (imu.available === false) return tr('Nobody publishes %s now. Choose another topic in the %s panel on the right', imu.topic, 'iPhone');
+    if (!fresh()) return tr('iphone-srf.common.sends_no_values_check_that', NAME, NODE);
+    if (get('connected') !== 'true') return tr('iphone-srf.common.is_not_connected', NAME, latest.message);
+    if (get('imu_rate') === 'off') return tr('iphone-srf.common.the_imu_is_off_turn');
+    if (imu.available === false) return tr('iphone-srf.iphone.nobody_publishes_now_choose_another_2', imu.topic, 'iPhone');
     return Number(get('imu_rate')) > 0 ? '' : latest.message;
   };
   const pick = (options) => {  // settings: which topics this tab reads, above the switches
@@ -127,7 +126,7 @@ export function init(host) {
     cells.orientation.push(stamp, known ? rollPitchYaw(q) : []);
     phone.set(known ? q : null);
   };
-  const imu = pick({ label: tr('imu topic'), type: 'sensor_msgs/Imu', kind: 5, topic: IMU_TOPIC, key: 'iphone.imu', onMessage: onImu, onChange: () => chart.clear() });
+  const imu = pick({ label: tr('iphone-srf.iphone.imu_topic'), type: 'sensor_msgs/Imu', kind: 5, topic: IMU_TOPIC, key: 'iphone.imu', onMessage: onImu, onChange: () => chart.clear() });
 
   // The picture is heavy on Wi-Fi: received only while this tab is to be seen and the phone sends it
   let colorTopic = '';
@@ -164,7 +163,7 @@ export function init(host) {
     host.registerTopic({ name: topic, kind: KIND_IMAGE, qos: 'sensor', subscribe: false }).catch(() => {});
     stopColor = host.onTopic(topic, onColor);
   };
-  listenColor(pick({ label: tr('color topic'), type: 'sensor_msgs/Image', kind: KIND_IMAGE, topic: COLOR_TOPIC, key: 'iphone.color', onChange: listenColor }).topic);
+  listenColor(pick({ label: tr('iphone-srf.iphone.color_topic'), type: 'sensor_msgs/Image', kind: KIND_IMAGE, topic: COLOR_TOPIC, key: 'iphone.color', onChange: listenColor }).topic);
 
   // ---- position ----
   let fix = null, fixAt = 0;
@@ -175,11 +174,11 @@ export function init(host) {
     const c = message.position_covariance_type > 0 ? message.position_covariance : null;
     cells.gps.push(message.header.stamp, c ? [Math.sqrt((c[0] + c[4]) / 2), Math.sqrt(c[8])] : []);
   };
-  pick({ label: tr('gps topic'), type: 'sensor_msgs/NavSatFix', kind: 22, topic: GPS_TOPIC, key: 'iphone.gps', onMessage: onFix, onChange: () => { fix = null; chart.clear(); } });
+  pick({ label: tr('iphone-srf.iphone.gps_topic'), type: 'sensor_msgs/NavSatFix', kind: 22, topic: GPS_TOPIC, key: 'iphone.gps', onMessage: onFix, onChange: () => { fix = null; chart.clear(); } });
   const place = () => {
-    if (get('gps_rate') === 'off') return tr('off');
+    if (get('gps_rate') === 'off') return tr('iphone-srf.iphone.off');
     if (!fix || performance.now() - fixAt > 5000) return '-';
-    if (fix.status.status < 0) return tr('no fix');
+    if (fix.status.status < 0) return tr('iphone-srf.iphone.no_fix');
     const height = Number.isFinite(fix.altitude) ? ` · ${fix.altitude.toFixed(1)} m` : '';
     return `${fix.latitude.toFixed(6)}, ${fix.longitude.toFixed(6)}${height}`;
   };
@@ -189,7 +188,7 @@ export function init(host) {
     if (reason) phone.set(null);
     receive();
     if (!fresh()) {
-      setLevel(status, tr('no data (%s)', NAME));
+      setLevel(status, tr('iphone-srf.iphone.no_data_2', NAME));
       for (const node of [...rates, turning, acceleration, bad, age, position, clock]) setLevel(node, '-');
       now.textContent = '';
       return;
@@ -197,13 +196,13 @@ export function init(host) {
     setLevel(status, latest.message || '-', LEVELS[Math.min(latest.level, 2)]);
     STREAMS.forEach(([key, , label], i) => {
       const off = get(key) === 'off';
-      setLevel(rates[i], off ? tr('off') : `${get(key)} Hz`);
-      toggles[i].textContent = off ? tr('%s on', label) : tr('%s off', label);
+      setLevel(rates[i], off ? tr('iphone-srf.iphone.off') : `${get(key)} Hz`);
+      toggles[i].textContent = off ? tr('iphone-srf.iphone.on_3', label) : tr('iphone-srf.iphone.off_3', label);
     });
     setLevel(turning, `${get('angular_speed')} °/s`);
     setLevel(acceleration, `${get('acceleration')} m/s²`);
     setLevel(bad, get('bad_messages'));
-    setLevel(age, tr('%s s · connected %s', get('sample_age'), get('connected')));
+    setLevel(age, tr('iphone-srf.common.s_connected', get('sample_age'), get('connected')));
     setLevel(clock, get('clock_offset') === '-' ? '-' : `${Number(get('clock_offset')).toFixed(3)} s`);
     setLevel(position, place());
     now.textContent = latest.message || '';
