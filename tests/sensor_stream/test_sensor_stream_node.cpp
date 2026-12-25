@@ -87,7 +87,7 @@ struct Watch {
     health = topics.subscribe<msgs::DiagnosticArray>("diagnostics", [&seen](const msgs::DiagnosticArray& m) {
       std::lock_guard<std::mutex> lock(seen.mutex);
       for (const auto& status : m.status) {
-        if (status.name != "iPhone") continue;
+        if (status.name != "iPhone" || status.message == srf_engine::DIAGNOSTIC_OFF) continue;  // off = the node has ended: keep what it said before
         seen.health = status.message;
         seen.healths.insert(status.message);
         seen.values.clear();

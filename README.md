@@ -2,6 +2,35 @@ English · [한국어](README_KO.md)
 
 # iphone-srf
 
+**Your iPhone is a motion sensor.** Plug it in, start a free sensor app, and its gyroscope and accelerometer arrive as `imu/data`. [See it on the site](https://dooboostore-robotics.github.io/package/iphone-srf).
+
+![Drawing of how the phone is held, next to its sensor values](docs/images/front/hero.jpg)
+
+*How the phone is held, and what it sends, in the web viewer. Simulated phone.*
+
+| Tried on a real iPhone | Camera and depth | The cable can come out |
+|---|---|---|
+| Motion at 50 Hz and GPS arrive. What was seen and what is assumed is [written down](#what-is-known-and-what-is-assumed). | There are topics for them, but so far they were tested against a stand-in only. | It connects again by itself when the phone is back. |
+
+## Try it: without a phone
+
+A test plays the phone and the USB service. The cable comes out, goes back in, and the data goes on:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
+SRF_TEST_FILTER=sensor_stream_node_comes_back ./build/iphone_srf_tests
+```
+
+```text
+running 18 tests
+[ OK ] sensor_stream_node_comes_back_after_an_unplug
+all tests passed (1 ran)
+```
+
+[Getting started](#getting-started) lists what to install first. With your phone, continue at [On the phone](#on-the-phone).
+
+## What is inside
+
 iPhone driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: plug the phone in with a USB cable, start a sensor app on it, and its gyroscope and accelerometer arrive as `imu/data` — and, if you turn them on, its camera, depth and point cloud too. You need neither ROS 2 nor the app's own driver.
 
 ## Supported apps
@@ -22,6 +51,20 @@ It ships the layers you need on a robot:
 | Message parser | `iphone_srf::sensor_stream` | Pure functions (no USB): the bytes of one app message in, one srf message out. Every size is checked. Unit-tested. |
 | USB port | `iphone_srf::UsbPort` | Any app: asks usbmuxd (the system's iPhone USB service) for the phone, opens the app's port on its own thread, reconnects after an unplug. |
 | Clock | `iphone_srf::ClockOffset` | Any app: maps the phone's timestamps onto this computer's clock. Unit-tested. |
+
+## Flow
+
+```mermaid
+flowchart LR
+    A["SensorStream app<br/>on the iPhone"] -->|USB cable| M["usbmuxd"]
+    M --> N["SensorStreamNode"]
+    N -->|imu/data| E["ekf<br/>visual_odometry"]
+    N -->|"color · depth · pointcloud<br/>gps/fix (when enabled)"| U["your nodes"]
+    N -->|diagnostics| V["viewer panel<br/>what is wrong"]
+    V -->|"enable_*"| N
+```
+
+Parts, threads, one session from plug to unplug and the states: [architecture](docs/architecture.md). The bytes on the cable: [messages](docs/messages.md). Rates and errors seen on a real iPhone: [Measured](#measured).
 
 ## On the phone
 
@@ -52,9 +95,9 @@ Copy the blocks in order — no iPhone needed. Steps 3 to 6 and the CMake projec
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git, zlib and zstd (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
+CMake 3.25 or newer, a C++20 compiler, git, zlib, zstd and libsodium (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
 
-- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
+- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, `libsodium-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
 - **macOS** — the Xcode Command Line Tools, CMake and `zstd`. usbmuxd is part of the system.
 
 ### 2. Get the source
@@ -91,7 +134,7 @@ You should see `100% tests passed, 0 tests failed out of 1` (`iphone_srf_tests`:
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-This runs `SensorStreamNode` against a stand-in usbmuxd ([sim/include/iphone_srf/sim/fake_usbmuxd.hpp](sim/include/iphone_srf/sim/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, and says what to do when the app is not listening. You should see six `[ OK ] sensor_stream_node_…` lines and `all tests passed (6 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+This runs `SensorStreamNode` against a stand-in usbmuxd ([sim/include/iphone_srf/sim/fake_usbmuxd.hpp](sim/include/iphone_srf/sim/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, comes back after an unplug, and says what to do when the app is not listening or sends nothing. You should see eight `[ OK ] sensor_stream_node_…` lines and `all tests passed (8 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
 
 ### 7. Use it in your project
 
@@ -125,6 +168,7 @@ The node says what is wrong in the log and on `diagnostics` (and so in the viewe
 | `no app is listening on port 2345 of the iPhone - …` | Open the app, choose USB and tap Start Streaming. The port in the app and the `port` parameter must be the same. |
 | `connected, but the app sends nothing any more - tap Start Streaming in the app again …` | The cable was out, or streaming was stopped in the app. Tap **Start Streaming** again; see [Unplugged and plugged in again](#unplugged-and-plugged-in-again). |
 | `connected, but the app sends nothing - …` | Turn on a sensor in the Dashboard and tap Start Streaming. |
+| `the app is connected but sends nothing - connecting once more` | Nothing yet: the node tries a new connection by itself, once. If data still does not come, tap Start Streaming. |
 | `… (lost 12 s ago, trying every second)` | Data came before; the text in front says what is missing now. |
 | `connected, but no imu data - …` (or color, depth, pointcloud) | Turn that sensor on in the app's Dashboard, or [switch it off](#switching-topics-on-and-off) in the node. |
 | `connected, everything is off` | Not a fault: all topics are switched off in the node. |
@@ -148,7 +192,7 @@ Add the library to your build as in [Getting started › 7](#7-use-it-in-your-pr
 iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until it is destroyed
 
 // or with depth as well:
-iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", true}});
+// iphone_srf::SensorStreamNode phone(context, "sensor_stream", {{"enable_depth", true}});
 ```
 
 | Node parameter | Default | Meaning |
@@ -183,7 +227,7 @@ request.parameters.push_back({"enable_depth", srf_engine::parameter_value_messag
 context.services().call<SetParametersRequest, SetParametersResponse>("sensor_stream/set_parameters", request);
 ```
 
-The `srf` command has no parameter command yet.
+- From a terminal, with the [srf](https://github.com/dooboostore-robotics/srf) command: `srf param set sensor_stream enable_depth true`.
 
 ### With an EKF
 
@@ -200,7 +244,7 @@ srf_localization::EkfNode ekf(context, "ekf_filter_node",
 ```
 
 - The EKF needs something that measures motion next to the IMU (`odom0`): a phone alone gives no position.
-- `EkfNode` uses the turn rate about the IMU's z axis as it comes and does not look at `imu_link`. Fix the phone so that its z axis points up (which way that is on the phone is still to be checked, see below).
+- `EkfNode` uses the turn rate about the IMU's z axis as it comes and does not look at `imu_link`. Fix the phone so that its z axis points up (screen up).
 - Everything else that uses the data by its frame needs the fixed transform from the robot to `imu_link`. It is yours to give, for example as a fixed joint in the URDF.
 
 ### Time stamps
@@ -221,7 +265,7 @@ The app has no protocol document. The port, the framing and the message fields w
 
 ## What is known and what is assumed
 
-Values are passed on as they come. Check the right-hand column with your phone before you rely on it.
+Values are passed on as they come, except the acceleration of the IMU. Check the right-hand column with your phone before you rely on it.
 
 | | From the source of the app's ROS 2 driver | Assumed, or not known |
 |---|---|---|
@@ -229,12 +273,29 @@ Values are passed on as they come. Check the right-hand column with your phone b
 | Color | The driver passes the bytes on as JPEG, in the frame `color_image` | Which way up the picture is |
 | Depth | 2 bytes a pixel, published as `16UC1`, in the frame the phone names | **Unit**: taken to be millimetres, as ROS and srf expect of `16UC1`. Little endian, rows from the top. 0 = no measurement |
 | Point cloud | The same fields as `sensor_msgs/PointCloud2` | Which fields it has, unit (metres) and axes |
-| Clock | One timestamp per message, in nanoseconds | What it counts from, and that all sensors use the same clock. An image or a GPS fix whose stamp does not fit the IMU's clock gets its arrival time |
+| Clock | One timestamp per message, in nanoseconds | Measured on a real iPhone: the IMU's stamps are the time of day (seconds since 1970), at most 19 ms from the laptop's. Not known: that all sensors use the same clock. An image or a GPS fix whose stamp does not fit the IMU's clock gets its arrival time |
 | GPS | Status, latitude, longitude, altitude, covariance and its type, as `sensor_msgs/NavSatFix` | How often it comes, and whether the altitude is above the ellipsoid as its comment says |
 
 This driver drops what does not fit: depth whose length is not width × height × 2, color that is not a JPEG, points whose fields or rows do not fit the data, positions that are not on Earth, and messages without a timestamp.
 
+## Measured
+
+One iPhone on the USB port of a laptop, 2026-12-23. The first three rows are three hand-held walks of 63, 75 and 72 s, as the node's own `diagnostics` reported them. Not measured yet on a robot.
+
+| What | Result |
+|---|---|
+| IMU rate | 50.1 Hz on average, 50 to 51 Hz in each of the 210 one-second reports |
+| The phone's clock against the laptop's | 0 to 19 ms apart |
+| Change of `clock_offset` within one walk | 0.4, 2.3 and 2.2 ms |
+| Constant error of the gyroscope, phone still on a desk | 0.03 to 0.40·10⁻³ rad/s (averages over 10 s, two recordings, also after switching the phone off and on) |
+
+Only one phone was used. Not measured: the delay on the cable, how often GPS comes, CPU load, and the rate and MB/s of color, depth and point cloud.
+
 ## Viewer plugins
+
+![iPhone tab of the web viewer: graphs of acceleration, turning speed, orientation and message rate, the way the phone is held, and the status panel](docs/images/iphone-view.png)
+
+*The web plugin with the simulated phone standing upright on a robot that is not moving. Only the IMU is switched on.*
 
 Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. "no data" when nothing arrived for 3 s.
 
@@ -282,6 +343,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | What | Value | Where from |
 |---|---|---|
 | Turn rate, acceleration | from the robot's true pose at the place of the phone, interpolated to the time of each reading | — |
+| Rate | 100 Hz (`options.phone.rate`); the real app sent 50 Hz | assumed |
 | White noise | 8.0·10⁻⁵ rad/s/√Hz, 1.4·10⁻³ m/s²/√Hz | Bosch BMI160, still for 111 hours: [TUM VI](https://arxiv.org/abs/1804.06120) |
 | Bias walk | 2.2·10⁻⁶ rad/s²/√Hz, 8.6·10⁻⁵ m/s³/√Hz | the same |
 | Bias at the start | σ 0.002 rad/s, 0.05 m/s² | assumed |
@@ -291,7 +353,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | Orientation | true tilt, heading from an arbitrary start | assumed |
 | GPS | the robot's true position around `options.gps_origin` (45° N 10° E, 100 m; x is east), with an error that wanders within about a minute: σ 3 m across, 6 m up | assumed: open sky |
 
-All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time; at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `sim/` is built only where srf-simulator has that header.
+All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time (measured then, 2026-12-22); at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `sim/` is built only where srf-simulator has that header.
 
 ## Adding another app
 

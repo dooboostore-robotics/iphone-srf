@@ -83,7 +83,9 @@ Please do **not** report security vulnerabilities in public issues — see [SECU
 
 ## Documentation
 
-[`README.md`](README.md) — layers, topics and parameters.
+- [`README.md`](README.md) — layers, topics, parameters and measured values.
+- [`docs/architecture.md`](docs/architecture.md) — parts, threads, flow and states.
+- [`docs/messages.md`](docs/messages.md) — the bytes on the cable.
 
 ## License
 

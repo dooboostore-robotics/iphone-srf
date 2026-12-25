@@ -27,7 +27,7 @@ constexpr double kRamp = 0.05;  // rad/s²: the body turns faster and faster, so
 
 class Mount final : public srf_simulator::mounts::CameraMount {
  public:
-  void set_camera_callback(std::function<void(double)>) override {}
+  void set_camera_callback(const void*, std::function<void(double)>) override {}
   [[nodiscard]] msgs::Pose2D base_pose() const override { return {x, 0.0, 0.5 * kRamp * time * time}; }
   [[nodiscard]] std::map<std::string, double> joint_positions() const override { return {}; }
   double time = 0.0;
