@@ -7,7 +7,6 @@
 import { tr } from '../i18n.js';
 import { attitude } from './attitude.js';
 import { axisLines, timeChart } from './time_chart.js';
-import { topicPicker } from './topic_picker.js';
 import { button, buttonRow, element, row, setLevel } from './util.js';
 
 const params = new URL(import.meta.url).searchParams;
@@ -112,8 +111,9 @@ export function init(host) {
     return Number(get('imu_rate')) > 0 ? '' : latest.message;
   };
   const pick = (options) => {  // settings: which topics this tab reads, above the switches
-    const picker = topicPicker(body, host, { qos: 'sensor', ...options });
-    buttons.before(picker.element);
+    const picker = document.createElement('srf-topic-picker');
+    picker.start(host, { qos: 'sensor', ...options });
+    buttons.before(picker);
     return picker;
   };
   const onImu = (message) => {
