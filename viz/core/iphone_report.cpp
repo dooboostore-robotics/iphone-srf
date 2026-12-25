@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <string>
 
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/models/diagnostics/device_status.hpp"
 #include "srf_viz/core/models/diagnostics/diagnostics_row.hpp"
 
@@ -34,15 +35,15 @@ srf_viz::core::Lines IphoneReport::lines() const {
   const auto get = [&status](const char* key) { return srf_viz::core::DeviceStatus::value(status, key); };
   std::string rates;  // 켠 것만
   for (const auto& stream : kStreams) {
-    if (const std::string rate = get(stream.rate); rate != "off" && rate != "-") rates += (rates.empty() ? "" : " · ") + std::string(stream.label) + " " + rate;
+    if (const std::string rate = get(stream.rate); rate != "off" && rate != "-") rates += (rates.empty() ? "" : " · ") + std::string(srf_viz::tr(stream.label)) + " " + rate;
   }
-  lines.push_back({row("초당 횟수") + (rates.empty() ? "-" : rates + " Hz"), Tone::Normal, true});
-  lines.push_back({row("도는 빠르기") + get("angular_speed") + " °/s", Tone::Normal, true});
-  lines.push_back({row("가속도") + get("acceleration") + " m/s²", Tone::Normal, true});
+  lines.push_back({row(srf_viz::tr("per second")) + (rates.empty() ? "-" : rates + " Hz"), Tone::Normal, true});
+  lines.push_back({row(srf_viz::tr("turning")) + get("angular_speed") + " °/s", Tone::Normal, true});
+  lines.push_back({row(srf_viz::tr("acceleration")) + get("acceleration") + " m/s²", Tone::Normal, true});
   const std::string bad = get("bad_messages");
-  lines.push_back({row("깨진 메시지") + bad, bad == "0" || bad == "-" ? Tone::Good : Tone::Warn, true});
-  lines.push_back({row("값 나이") + get("sample_age") + " s · 연결 " + get("connected"), Tone::Dim});
-  if (const std::string clock = get("clock_offset"); clock != "-") lines.push_back({row("시계 차이") + clock + " s", Tone::Dim});
+  lines.push_back({row(srf_viz::tr("bad messages")) + bad, bad == "0" || bad == "-" ? Tone::Good : Tone::Warn, true});
+  lines.push_back({row(srf_viz::tr("sample age")) + srf_viz::i18n::text("%s s · connected %s", get("sample_age").c_str(), get("connected").c_str()), Tone::Dim});
+  if (const std::string clock = get("clock_offset"); clock != "-") lines.push_back({row(srf_viz::tr("clock offset")) + clock + " s", Tone::Dim});
   return lines;
 }
 
@@ -51,11 +52,11 @@ std::string value(const srf_engine::msgs::DiagnosticStatus& status, const char* 
 }
 
 std::string trouble(const std::optional<srf_engine::msgs::DiagnosticStatus>& status, const std::string& name, const std::string& node) {
-  if (!status) return name + " 값이 오지 않는다 — 고른 로봇에 " + node + " 노드가 켜져 있는지 본다";
+  if (!status) return srf_viz::i18n::text("%s sends no values. Check that the node %s runs on the chosen robot", name.c_str(), node.c_str());
   const auto get = [&status](const char* key) { return srf_viz::core::DeviceStatus::value(*status, key); };
-  if (get("connected") != "true") return name + " 연결 안 됨 — " + status->message;
+  if (get("connected") != "true") return srf_viz::i18n::text("%s is not connected: %s", name.c_str(), status->message.c_str());
   const std::string rate = get("imu_rate");
-  if (rate == "off") return "IMU 가 꺼져 있다 — 오른쪽 iPhone 패널의 imu 단추로 켠다";
+  if (rate == "off") return srf_viz::tr("The IMU is off. Turn it on with the imu button in the iPhone panel on the right");
   return rate == "-" || rate == "0.0" ? status->message : "";
 }
 

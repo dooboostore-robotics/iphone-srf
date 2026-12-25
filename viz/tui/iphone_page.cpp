@@ -5,6 +5,7 @@
 #include "core/iphone_report.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/parameter_rpc.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/models/diagnostics/device_status.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/menus/toggle_item.hpp"
@@ -22,24 +23,24 @@ IphonePage::IphonePage(const srf_viz::core::DeviceStatus& status, srf_viz::tui::
       const std::string rate = now ? srf_viz::core::DeviceStatus::value(*now, stream.rate, "off") : "off";
       return rate != "off";
     };
-    add<srf_viz::tui::ToggleItem>(std::to_string(++key), stream.label, on, [this, stream](bool next) { enable(stream.parameter, stream.label, next); });
+    add<srf_viz::tui::ToggleItem>(std::to_string(++key), srf_viz::tr(stream.label), on, [this, stream](bool next) { enable(stream.parameter, srf_viz::tr(stream.label), next); });
   }
 }
 
 void IphonePage::enable(const std::string& parameter, const std::string& label, bool on) {
   SetParametersRequest request;
   request.parameters.push_back({parameter, srf_engine::parameter_value_message(on)});
-  const std::string what = label + (on ? " 켜기" : " 끄기");
+  const std::string what = on ? srf_viz::i18n::text("%s on", label.c_str()) : srf_viz::i18n::text("%s off", label.c_str());
   app_.ui().run(what, app_.bus().call<SetParametersRequest, SetParametersResponse>(node_ + "/set_parameters", std::move(request)), lifetime_.guard(),
                 [this, what](const SetParametersResponse& response) {
                   if (response.results.empty() || response.results[0].successful) return;
-                  app_.ui().toast(what + " 실패: " + response.results[0].reason, srf_viz::core::Tone::Error);
+                  app_.ui().toast(srf_viz::i18n::text("%s failed: %s", what.c_str(), response.results[0].reason.c_str()), srf_viz::core::Tone::Error);
                 });
 }
 
 srf_viz::tui::Lines IphonePage::center_lines() {
   const auto status = status_.current();
-  if (!status) return {{status_.name() + ": 데이터 없음 (3 초 동안 diagnostics 에 없다)", srf_viz::core::Tone::Dim}};
+  if (!status) return {{status_.name() + srf_viz::tr(": no data (not in diagnostics for 3 s)"), srf_viz::core::Tone::Dim}};
   return IphoneReport(*status).lines();
 }
 

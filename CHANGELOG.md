@@ -11,6 +11,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Changed
 
+- The text of the viewer plugins is English in the source and shown in the language of the viewer (Korean: `lang/ko.json`; see "Texts in other languages" of srf-engine).
 - Terminal viewer: the menu key of the iPhone screen is `y` (`u` is the drone teleop of srf-viz).
 
 ### Fixed

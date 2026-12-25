@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "srf_engine/msgs.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/presentation/line.hpp"
 
 namespace iphone_srf::viz {
@@ -20,9 +21,9 @@ struct Stream {
   std::uint32_t color;  // 초당 횟수 그래프의 선 (0xRRGGBB)
 };
 inline constexpr std::array<Stream, 5> kStreams{{{"imu_rate", "enable_imu", "IMU", "imu", 0xcdd6e4},
-                                                 {"color_rate", "enable_color", "컬러", "color", 0xf0b35a},
-                                                 {"depth_rate", "enable_depth", "깊이", "depth", 0xb48cff},
-                                                 {"pointcloud_rate", "enable_pointcloud", "점구름", "point cloud", 0x2fa8b5},
+                                                 {"color_rate", "enable_color", srf_viz::i18n::tr_later("color"), srf_viz::i18n::tr_later("color"), 0xf0b35a},
+                                                 {"depth_rate", "enable_depth", srf_viz::i18n::tr_later("depth"), srf_viz::i18n::tr_later("depth"), 0xb48cff},
+                                                 {"pointcloud_rate", "enable_pointcloud", srf_viz::i18n::tr_later("point cloud"), srf_viz::i18n::tr_later("point cloud"), 0x2fa8b5},
                                                  {"gps_rate", "enable_gps", "GPS", "gps", 0x9ccc65}}};
 
 class IphoneReport {
