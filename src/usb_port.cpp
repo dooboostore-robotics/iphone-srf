@@ -3,11 +3,8 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
-#include <unistd.h>
 
 #include <array>
-#include <cerrno>
-#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -17,18 +14,6 @@
 namespace iphone_srf {
 
 namespace {
-
-constexpr int kSilentReads = 15;  // × 200 ms = 3 s without a byte: the connection is dead
-
-struct Socket {
-  int fd = -1;
-  Socket() = default;
-  Socket(const Socket&) = delete;
-  Socket& operator=(const Socket&) = delete;
-  ~Socket() {
-    if (fd >= 0) ::close(fd);
-  }
-};
 
 std::uint32_t little_endian(const std::uint8_t* p) {
   return static_cast<std::uint32_t>(p[3]) << 24 | static_cast<std::uint32_t>(p[2]) << 16 | static_cast<std::uint32_t>(p[1]) << 8 | p[0];
@@ -48,35 +33,6 @@ UsbPort::UsbPort(Options options) : options_(std::move(options)) {}
 
 UsbPort::~UsbPort() { stop(); }
 
-void UsbPort::start(Session session) {
-  if (worker_.joinable()) return;
-  session_ = std::move(session);
-  stop_ = false;
-  worker_ = std::thread([this] { work(); });
-}
-
-void UsbPort::stop() {
-  stop_ = true;
-  if (worker_.joinable()) worker_.join();
-}
-
-std::string UsbPort::trouble() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return trouble_;
-}
-
-void UsbPort::work() {
-  while (!stop_) {
-    std::string why = connect_once();
-    connected_ = false;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      trouble_ = std::move(why);
-    }
-    for (int i = 0; i < 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-}
-
 std::string UsbPort::connect_once() {
   std::string reply;
   std::optional<long> device;
@@ -85,7 +41,13 @@ std::string UsbPort::connect_once() {
     if (!open(list.fd) || !ask(list.fd, "<key>MessageType</key><string>ListDevices</string>", reply)) {
       return "usbmuxd is not running - it starts when an iPhone is plugged in";
     }
-    device = integer_after(reply, "DeviceID");
+    // macOS also lists phones it only knows over Wi-Fi, and another phone may come first: take the first one on the cable
+    constexpr const char* kType = "<key>ConnectionType</key>";
+    if (reply.find(kType) == std::string::npos) device = integer_after(reply, "DeviceID");
+    for (std::size_t at = reply.find(kType); !device && at != std::string::npos; at = reply.find(kType, at + 1)) {
+      const std::size_t value = reply.find("<string>", at);
+      if (value != std::string::npos && reply.compare(value, 20, "<string>USB</string>") == 0) device = integer_after(reply.substr(value), "DeviceID");
+    }
   }
   if (!device) return "no iPhone on USB - plug it in, unlock it and tap Trust";
   Socket phone;
@@ -97,13 +59,7 @@ std::string UsbPort::connect_once() {
     return "usbmuxd closed the connection";
   }
   if (integer_after(reply, "Number") != 0) return "no app is listening on port " + std::to_string(options_.port) + " of the iPhone - open the app and start streaming over USB";
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    trouble_.clear();
-  }
-  connected_ = true;
-  fd_ = phone.fd;
-  return session_();
+  return run(phone.fd);
 }
 
 bool UsbPort::open(int& fd) const {
@@ -146,23 +102,6 @@ bool UsbPort::ask(int fd, const std::string& keys, std::string& reply) const {
   if (size < 16 || size > (1U << 20)) return false;
   reply.resize(size - 16);
   return read_exactly(fd, reply.data(), reply.size());
-}
-
-bool UsbPort::read_exactly(int fd, void* to, std::size_t size) const {
-  auto* at = static_cast<char*>(to);
-  int silent = 0;
-  while (size > 0) {
-    if (stop_) return false;
-    const ssize_t got = ::recv(fd, at, size, 0);
-    if (got > 0) {
-      at += got;
-      size -= static_cast<std::size_t>(got);
-      silent = 0;
-    } else if (got == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) || ++silent >= kSilentReads) {
-      return false;
-    }
-  }
-  return true;
 }
 
 }  // namespace iphone_srf

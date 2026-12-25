@@ -50,6 +50,8 @@ It ships the layers you need on a robot:
 | **Node** | `iphone_srf::SensorStreamNode` | **The one thing to create.** Reads the app's messages, publishes the data you enabled and its health. Configured through srf parameters. |
 | Message parser | `iphone_srf::sensor_stream` | Pure functions (no USB): the bytes of one app message in, one srf message out. Every size is checked. Unit-tested. |
 | USB port | `iphone_srf::UsbPort` | Any app: asks usbmuxd (the system's iPhone USB service) for the phone, opens the app's port on its own thread, reconnects after an unplug. |
+| Wi-Fi port | `iphone_srf::WifiPort` | Any app: waits on a TCP port of this computer for the phone to connect. |
+| RGB-D node | `iphone_srf::RgbdNode` | For nodes that want raw images: the jpeg as `rgb8`, the depth image (or the cloud turned back into one) as `16UC1`, and their `camera_info`. |
 | Clock | `iphone_srf::ClockOffset` | Any app: maps the phone's timestamps onto this computer's clock. Unit-tested. |
 
 ## Flow
@@ -69,11 +71,19 @@ Parts, threads, one session from plug to unplug and the states: [architecture](d
 ## On the phone
 
 1. Install the app, plug the phone in, unlock it and tap **Trust**.
-2. In the app, **Settings › Network › USB**. The port must be the node's `port` (2345).
+2. In the app, **Settings › Network › USB**. The port must be the node's `port` (2345). Without a cable: see [Over Wi-Fi](#over-wi-fi).
 3. On the **Dashboard**, turn on the sensors you want.
 4. Tap **Start Streaming**, and keep the app open.
 
 (From the app's store page; menu names may differ between versions.)
+
+### Over Wi-Fi
+
+Set the node parameter `connection` to `wifi`. The direction is the other way round: the node waits on `wifi_port` (5678) and the phone connects to it. In the app choose Wi-Fi under **Settings › Network**, enter the address of this computer (the node says it on `diagnostics` and in the log) and the port, and tap **Start Streaming**. Phone and computer must be on the same network.
+
+- Nothing is encrypted, and any device on the network can connect to the port: only on a network you trust.
+- When the node closes the connection the app does not come back by itself (waited 20 s): tap **Start Streaming** again. So `max_delay` does nothing here.
+- Measured on one iPhone 11 Pro Max with Wi-Fi 6 (5 GHz, 80 MHz) for 30 s: depth 640 × 360 at 30 Hz and the IMU at 50 Hz, 13.8 MB/s, no gaps, at most 0.054 s later than the fastest message. Color and point cloud were not measured.
 
 ## Topics
 
@@ -89,16 +99,29 @@ The topic names are those of the app's own ROS 2 driver; the rates and the depth
 
 The acceleration includes gravity, as ROS expects (REP 145): about 9.8 m/s² upwards at rest. The covariances of the IMU are left at zero (unknown), those of the GPS are the phone's; without an orientation from the phone, `orientation_covariance[0]` is -1 and so is `linear_acceleration_covariance[0]`: gravity could not be added. No camera intrinsics are sent, so none are published.
 
+## The RGB-D node
+
+`RgbdNode` (`rgbd`) gives what `SensorStreamNode` publishes the way an RGB-D camera does, for example to `gaussian_splatting` of srf-point-cloud-reconstruction:
+
+| | Topic (default) | Type | |
+|---|---|---|---|
+| in | `color_image/compressed` | `Image` `jpeg` | |
+| in | `depth_image`, `pointcloud` | `Image` `16UC1`, `PointCloud2` | the app sends one of them. The cloud is used while no depth image comes |
+| out | `camera/color/image_raw`, `camera/color/camera_info` | `Image` `rgb8`, `CameraInfo` | decoded only while somebody subscribes |
+| out | `camera/depth/image_rect_raw`, `camera/depth/camera_info` | `Image` `16UC1` (mm), `CameraInfo` | after the picture taken within 20 ms of it; without one it is left out |
+
+Parameters, all read-only: `color_topic`, `depth_topic`, `pointcloud_topic`, `output` (`camera`), and the lens of the depth image, which the app does not send and has no default: `width`, `height`, `fx`, `fy`, `cx`, `cy`. An iPhone 11 Pro Max (front camera): 640, 360, 435.662, 435.662, 319.56, 180.15, computed from five of its point clouds. Color is taken to come from the same lens; laid over one point cloud it was about 1 px off (640 px wide).
+
 ## Getting started
 
 Copy the blocks in order — no iPhone needed. Steps 3 to 6 and the CMake project of step 7 were run on Ubuntu 24.04 (GCC 13, CMake 3.28); macOS has not been tried yet.
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git, zlib, zstd and libsodium (for srf-engine). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
+CMake 3.25 or newer, a C++20 compiler, git, zlib, zstd and libsodium (for srf-engine), and libjpeg (for `color_decimation`). The driver itself uses only POSIX sockets: no libusbmuxd, no protobuf.
 
-- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, `libsodium-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
-- **macOS** — the Xcode Command Line Tools, CMake and `zstd`. usbmuxd is part of the system.
+- **Ubuntu** — the packages `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, `libsodium-dev`, `libjpeg-dev`, and `usbmuxd` for the phone. usbmuxd starts by itself when an iPhone is plugged in and stops when it is unplugged.
+- **macOS** — the Xcode Command Line Tools, CMake, `zstd` and `jpeg-turbo`. usbmuxd is part of the system.
 
 ### 2. Get the source
 
@@ -203,12 +226,17 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 | `imu_frame` | `imu_link` | Frame of the IMU (read-only) |
 | `port` | `2345` | The app's USB port (read-only) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | Where usbmuxd listens, the same on Linux and macOS (read-only) |
+| `connection` | `usb` | `usb` or `wifi` (read-only) |
+| `wifi_port` | `5678` | With `wifi`: the port of this computer that the phone connects to (read-only) |
+| `color_decimation` | `1` | 1, 2, 4 or 8: publish the picture at 1/N of its width and height. Changeable at run time |
+| `pointcloud_decimation` | `1` | Publish every Nth point. Changeable at run time |
+| `max_delay` | `0` s | USB: when the data comes later than this, connect again and go on with the newest (0 = off). A phone that is given more to send than the cable carries queues it, later and later. Changeable at run time |
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long (GPS: 10 s more) the status is a warning. Changeable at run time |
 | `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
 
 The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
-With several phones plugged in, the first one usbmuxd lists is used.
+With several phones plugged in, the first one on a cable that usbmuxd lists is used.
 
 ### Switching topics on and off
 

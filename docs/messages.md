@@ -18,7 +18,7 @@ A Unix socket (`usbmuxd_socket`). A request and its reply have the same form, li
 
 | `MessageType` | Keys | Reply |
 |---|---|---|
-| `ListDevices` | | the phones; the first `DeviceID` is used |
+| `ListDevices` | | the phones; the `DeviceID` of the first one whose `ConnectionType` is `USB` is used |
 | `Connect` | `DeviceID`, `PortNumber` (bytes swapped: 2345 → 10505) | `Number`: 0 = connected, anything else = no app listens there |
 
 After a successful `Connect` the same socket carries the app's bytes.
@@ -35,6 +35,17 @@ Big endian. Only the phone sends.
 | 12–15 | size | of the payload; over 64 MiB = not this app, the connection is closed |
 | 16–19 | length | type 200 only: of the message |
 | 20– | message | one `SensorMessage` |
+
+## 2b. Chunks over Wi-Fi
+
+With `connection` `wifi` there is no usbmuxd and no PeerTalk frame: the phone opens a TCP connection to `wifi_port` and sends each message in chunks. Big endian:
+
+| Bytes | Field | Value |
+|---|---|---|
+| 0–3 | message id | the same for all chunks of one message; chunks of several messages may be mixed |
+| 4–7 | number | of the chunk, from 0. Anything but the next one closes the connection |
+| 8 | last | 1 = the message is complete |
+| 9–12 | size | of the bytes that follow; a message over 64 MiB closes the connection |
 
 ## 3. SensorMessage
 
@@ -108,7 +119,7 @@ Published as srf's `Image` with the encoding `jpeg`. The frame is always `color_
 | 2 | frame | string | | |
 | 3 | height | varint | | |
 | 4 | width | varint | | |
-| 5 | fields (repeated) | 1 name, 2 offset, 3 datatype, 4 count | bytes (offset) | as `PointField` |
+| 5 | fields (repeated) | 1 name, 2 offset, 3 datatype, 4 count | bytes (offset) | as `PointField`; the app sends `rgb` as `UINT32` (6), published as `FLOAT32` (7) like ROS does, same bytes |
 | 6 | is_bigendian | varint | | |
 | 7 | point_step | varint | bytes | |
 | 8 | row_step | varint | bytes | |

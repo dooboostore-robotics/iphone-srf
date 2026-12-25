@@ -50,6 +50,8 @@ Yerim Lab 의 **Sensor-Stream** (id6783206955) 과 헷갈리지 말 것: 이름�
 | **노드** | `iphone_srf::SensorStreamNode` | **직접 만드는 건 이것 하나뿐이다.** 앱의 메시지를 읽어 켠 데이터와 자기 상태를 낸다. srf 파라미터로 설정한다. |
 | 메시지 파서 | `iphone_srf::sensor_stream` | 순수 함수 (USB 없음): 앱 메시지 하나의 바이트를 넣으면 srf 메시지 하나가 나온다. 크기를 모두 검사한다. 단위 테스트가 있다. |
 | USB 포트 | `iphone_srf::UsbPort` | 앱과 상관없음: usbmuxd (시스템의 아이폰 USB 서비스) 에 폰을 물어 앱의 포트를 자기 스레드에서 열고, 케이블이 빠지면 다시 연결한다. |
+| 와이파이 포트 | `iphone_srf::WifiPort` | 어떤 앱이든: 이 컴퓨터의 TCP 포트에서 폰이 붙기를 기다린다. |
+| RGB-D 노드 | `iphone_srf::RgbdNode` | 날 영상을 원하는 노드용: jpeg 는 `rgb8` 로, 깊이 영상 (없으면 점 구름을 되돌린 것) 은 `16UC1` 로, 그 `camera_info` 와 함께 낸다. |
 | 시계 | `iphone_srf::ClockOffset` | 앱과 상관없음: 폰의 시각을 이 컴퓨터의 시계로 옮긴다. 단위 테스트가 있다. |
 
 ## 흐름
@@ -69,11 +71,19 @@ flowchart LR
 ## 폰에서 할 일
 
 1. 앱을 설치하고, 폰을 꽂아 잠금을 풀고 **신뢰** 를 누른다.
-2. 앱의 **Settings › Network › USB** 를 고른다. 포트는 노드의 `port` (2345) 와 같아야 한다.
+2. 앱의 **Settings › Network › USB** 를 고른다. 포트는 노드의 `port` (2345) 와 같아야 한다. 케이블 없이: [와이파이로](#와이파이로).
 3. **Dashboard** 에서 쓸 센서를 켠다.
 4. **Start Streaming** 을 누르고 앱을 열어 둔다.
 
 (앱의 스토어 설명에서 옮긴 것이다. 메뉴 이름은 버전마다 다를 수 있다.)
+
+### 와이파이로
+
+노드의 `connection` 을 `wifi` 로 준다. 방향이 반대다: 노드가 `wifi_port` (5678) 에서 기다리고 폰이 붙는다. 앱의 **Settings › Network** 에서 와이파이를 고르고, 이 컴퓨터의 주소 (노드가 `diagnostics` 와 로그에 적는다) 와 포트를 넣고 **Start Streaming** 을 누른다. 폰과 컴퓨터가 같은 네트워크에 있어야 한다.
+
+- 암호화되지 않고, 같은 네트워크의 아무 기기나 이 포트에 붙을 수 있다: 믿는 네트워크에서만 쓴다.
+- 노드가 연결을 끊으면 앱이 스스로 다시 붙지 않는다 (20 초 기다렸다): **Start Streaming** 을 다시 누른다. 그래서 `max_delay` 는 여기서 아무 일도 하지 않는다.
+- iPhone 11 Pro Max 하나, Wi-Fi 6 (5 GHz, 80 MHz) 로 30 초 잰 값: 깊이 640 × 360 30 Hz 와 IMU 50 Hz, 13.8 MB/s, 끊김 없음, 가장 빠른 메시지보다 늦어야 0.054 초. 컬러와 점구름은 재지 않았다.
 
 ## 토픽
 
@@ -89,16 +99,29 @@ flowchart LR
 
 가속도에는 ROS 의 약속 (REP 145) 대로 중력이 들어 있다: 가만히 두면 위쪽으로 약 9.8 m/s². IMU 의 공분산은 0 (모름) 으로 두고, GPS 의 것은 폰이 보낸 그대로다. 폰이 방향을 보내지 않으면 `orientation_covariance[0]` 과 `linear_acceleration_covariance[0]` 이 -1 이다: 중력을 넣지 못했다는 뜻이다. 앱이 카메라 내부값을 보내지 않으므로 내지 않는다.
 
+## RGB-D 노드
+
+`RgbdNode` (`rgbd`) 는 `SensorStreamNode` 가 내는 것을 RGB-D 카메라처럼 바꿔 낸다. 예: srf-point-cloud-reconstruction 의 `gaussian_splatting`:
+
+| | 토픽 (기본값) | 타입 | |
+|---|---|---|---|
+| 입력 | `color_image/compressed` | `Image` `jpeg` | |
+| 입력 | `depth_image`, `pointcloud` | `Image` `16UC1`, `PointCloud2` | 앱은 둘 중 하나를 보낸다. 깊이 영상이 안 오는 동안 점 구름을 쓴다 |
+| 출력 | `camera/color/image_raw`, `camera/color/camera_info` | `Image` `rgb8`, `CameraInfo` | 구독자가 있을 때만 푼다 |
+| 출력 | `camera/depth/image_rect_raw`, `camera/depth/camera_info` | `Image` `16UC1` (mm), `CameraInfo` | 20 ms 안에 찍은 사진 다음에 낸다. 짝이 없으면 내지 않는다 |
+
+파라미터는 모두 읽기 전용: `color_topic`, `depth_topic`, `pointcloud_topic`, `output` (`camera`), 그리고 앱이 보내지 않아 기본값이 없는 깊이 영상의 렌즈 값 `width`, `height`, `fx`, `fy`, `cx`, `cy`. iPhone 11 Pro Max 전면 카메라: 640, 360, 435.662, 435.662, 319.56, 180.15 (점 구름 다섯 장에서 구했다). 색도 같은 렌즈로 본다: 점 구름 한 장에 겹치면 약 1 px 어긋났다 (가로 640 px 기준).
+
 ## 시작하기
 
 블록을 순서대로 복사해 실행한다 — 아이폰은 없어도 된다. 3 ~ 6 단계와 7 단계의 CMake 프로젝트는 Ubuntu 24.04 (GCC 13, CMake 3.28) 에서 실행해 확인했다. macOS 는 아직 해 보지 않았다.
 
 ### 1. 준비물
 
-CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd · libsodium (srf-engine 용). 드라이버 자체는 POSIX 소켓만 쓴다: libusbmuxd 도 protobuf 도 필요 없다.
+CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd · libsodium (srf-engine 용), libjpeg (`color_decimation` 용). 드라이버 자체는 POSIX 소켓만 쓴다: libusbmuxd 도 protobuf 도 필요 없다.
 
-- **Ubuntu** — 패키지 `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, `libsodium-dev`, 그리고 폰을 위한 `usbmuxd`. usbmuxd 는 아이폰을 꽂으면 스스로 뜨고 뽑으면 꺼진다.
-- **macOS** — Xcode Command Line Tools, CMake, `zstd`. usbmuxd 는 시스템에 들어 있다.
+- **Ubuntu** — 패키지 `build-essential`, `cmake`, `git`, `zlib1g-dev`, `libzstd-dev`, `libsodium-dev`, `libjpeg-dev`, 그리고 폰을 위한 `usbmuxd`. usbmuxd 는 아이폰을 꽂으면 스스로 뜨고 뽑으면 꺼진다.
+- **macOS** — Xcode Command Line Tools, CMake, `zstd`, `jpeg-turbo`. usbmuxd 는 시스템에 들어 있다.
 
 ### 2. 소스 받기
 
@@ -203,6 +226,11 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 | `imu_frame` | `imu_link` | IMU 의 프레임 (읽기 전용) |
 | `port` | `2345` | 앱의 USB 포트 (읽기 전용) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | usbmuxd 가 듣는 곳, Linux 와 macOS 가 같다 (읽기 전용) |
+| `connection` | `usb` | `usb` 나 `wifi` (읽기 전용) |
+| `wifi_port` | `5678` | `wifi` 일 때 폰이 붙을 이 컴퓨터의 포트 (읽기 전용) |
+| `color_decimation` | `1` | 1 · 2 · 4 · 8: 사진의 가로 · 세로를 1/N 로 줄여 낸다. 실행 중에 바꿀 수 있다 |
+| `pointcloud_decimation` | `1` | N 점마다 하나만 낸다. 실행 중에 바꿀 수 있다 |
+| `max_delay` | `0` s | USB: 데이터가 이보다 늦으면 다시 붙어 최신 것부터 받는다 (0 = 끔). 케이블이 못 나르는 만큼 보내면 폰이 쌓아 두어 점점 늦어진다. 실행 중에 바꿀 수 있다 |
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 (GPS 는 10초 더) 데이터가 없으면 상태가 경고다. 실행 중 변경 가능 |
 | `diagnostics_name` | `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 

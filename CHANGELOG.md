@@ -16,11 +16,16 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Fixed
 
+- `pointcloud`: the field `rgb` is `FLOAT32` as in ROS (the app calls the same bytes `UINT32`), so that maps made from it are no longer gray.
+- With a phone that macOS knows over Wi-Fi in the list, the one on the cable is used.
 - `imu/data`: the acceleration was 9.8 times too small, had the opposite sign and lacked gravity. The app sends g the way Core Motion does (measured on a real iPhone); it is now m/s² with gravity (REP 145). `imu_gravity_removed` of srf-localization's `visual_odometry` is no longer needed for the iPhone. The simulated phone sends what the real one sends; its option `gravity` is gone.
 - `SensorStreamNode` no longer reports "the app closed the connection…" on `diagnostics` and in the log while it is being destroyed.
 
 ### Added
 
+- `RgbdNode`: the pictures as `rgb8` and `16UC1` with `camera_info`, for nodes that want raw images such as `gaussian_splatting`.
+- Wi-Fi: `connection` `wifi` waits on `wifi_port` for the phone (`WifiPort`; `UsbPort` and it share `PhonePort`).
+- `color_decimation`, `pointcloud_decimation`, and `max_delay` (skip to the newest data when the cable is full); `delay` and `skips` in `diagnostics`. Needs libjpeg.
 - After an unplug: `diagnostics` has `state`, `waiting` and `reconnects`, says how long ago the data was lost, and tells the user to tap Start Streaming when the app is connected but sends nothing (it used to say "no imu data - turn it on in the app"). The node replaces such a silent connection once by itself.
 - GPS: `gps/fix` (`NavSatFix`), off until `enable_gps` is set, as it tells where you are; `gps_rate` in `diagnostics`. Needs an srf-engine with `NavSatFix`. The simulated phone sends fixes too.
 - Viewers (web, Qt): a main tab "iPhone" with live graphs of the IMU, of messages per second and of the GPS error, the phone's attitude and its picture. The right panel keeps status, position and settings, and the topics to read can be picked there.

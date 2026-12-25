@@ -2,12 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "iphone_srf/jpeg_shrink.hpp"
+#include "iphone_srf/usb_port.hpp"
+#include "iphone_srf/wifi_port.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/topic.hpp"
 #include "srf_engine/util/strings.hpp"
@@ -19,7 +24,10 @@ using sensor_stream::Data;
 namespace {
 constexpr double kGpsPause = 10.0;  // s that a fix may take longer than other data: about one comes in a second, and the first one takes a while
 constexpr double kOnlyHeartbeats = 5.0;  // s
+constexpr double kSkipsTold = 10.0;      // s
 constexpr std::uint32_t kMaxFrame = 64U << 20;
+constexpr std::size_t kMaxOpen = 64;     // messages that are being put together at once (Wi-Fi)
+constexpr const char* kUnknown = "unknown data on the app's port";
 constexpr std::array<const char*, 5> kNames{"imu", "color", "depth", "pointcloud", "gps"};  // sensor_stream::Data
 constexpr std::array<const char*, 5> kTopics{"imu/data", "color_image/compressed", "depth_image", "pointcloud", "gps/fix"};  // as the app's ROS 2 driver
 
@@ -36,13 +44,40 @@ double length(const srf_engine::msgs::Vector3& v) { return std::hypot(v.x, v.y, 
 std::uint32_t big_endian(const std::uint8_t* p) {
   return static_cast<std::uint32_t>(p[0]) << 24 | static_cast<std::uint32_t>(p[1]) << 16 | static_cast<std::uint32_t>(p[2]) << 8 | p[3];
 }
+
+bool shrink(srf_engine::msgs::Image& image, std::int64_t decimation) {
+  if (decimation <= 1 || image.encoding != "jpeg") return true;
+  std::vector<std::uint8_t> full(image.data.begin(), image.data.end());
+  auto small = shrink_jpeg(full, static_cast<int>(decimation), image.width, image.height);
+  if (small.empty()) return false;
+  image.data.assign(small.begin(), small.end());
+  return true;
+}
+
+void thin_out(srf_engine::msgs::PointCloud2& cloud, std::int64_t decimation) {
+  const std::size_t step = cloud.point_step, every = static_cast<std::size_t>(std::max<std::int64_t>(decimation, 1));
+  if (every <= 1 || step == 0) return;
+  const std::size_t points = cloud.data.size() / step;
+  std::size_t kept = 0;
+  for (std::size_t at = 0; at < points; at += every, ++kept) std::memmove(cloud.data.data() + kept * step, cloud.data.data() + at * step, step);
+  cloud.data.resize(kept * step);
+  cloud.height = 1;
+  cloud.width = static_cast<std::uint32_t>(kept);
+  cloud.row_step = static_cast<std::uint32_t>(kept * step);
+}
 }  // namespace
 
 SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       imu_frame_(declare_parameter<std::string>("imu_frame", "imu_link", read_only()).value()),
-      usb_({declare_parameter<std::string>("usbmuxd_socket", "/var/run/usbmuxd", read_only()).value(),
-            static_cast<int>(declare_parameter<std::int64_t>("port", 2345, read_only()).value())}) {
+      wifi_(declare_parameter<std::string>("connection", "usb", read_only()).value() == "wifi") {
+  const auto connection = get_parameter_as<std::string>("connection");
+  const std::string usbmuxd = declare_parameter<std::string>("usbmuxd_socket", "/var/run/usbmuxd", read_only());
+  const int usb_port = static_cast<int>(declare_parameter<std::int64_t>("port", 2345, read_only()).value());
+  const int wifi_port = static_cast<int>(declare_parameter<std::int64_t>("wifi_port", 5678, read_only(), [](std::int64_t n) { return n >= 0 && n <= 65535; }).value());
+  if (!wifi_ && connection != "usb") throw std::invalid_argument("SensorStreamNode: connection is \"usb\" or \"wifi\", not \"" + connection + "\"");
+  if (wifi_) port_ = std::make_unique<WifiPort>(wifi_port);
+  else port_ = std::make_unique<UsbPort>(UsbPort::Options{usbmuxd, usb_port});
   for (std::size_t kind = 0; kind < kKinds; ++kind) {
     enabled_[kind] = declare_parameter<bool>(std::string("enable_") + kNames[kind], kind == 0, nullptr, [this, kind](const bool&) {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -54,23 +89,60 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
     diagnostics_timer_.cancel();
     diagnostics_timer_ = create_timer(value, [this] { publish_diagnostics(); });
   });
+  color_decimation_ = declare_parameter<std::int64_t>("color_decimation", 1, [](std::int64_t n) { return n == 1 || n == 2 || n == 4 || n == 8; });
+  pointcloud_decimation_ = declare_parameter<std::int64_t>("pointcloud_decimation", 1, [](std::int64_t n) { return n >= 1; });
+  max_delay_ = declare_parameter<double>("max_delay", 0.0, [](double value) { return value >= 0.0; });
   data_timeout_ = declare_parameter<double>("data_timeout", 1.0, positive);
   diagnostics_name_ = declare_parameter<std::string>("diagnostics_name", "iPhone");
   reported_at_ = now();
-  usb_.start([this] { return read_frames(); });
+  port_->start([this] { return read_frames(); });
   diagnostics_timer_ = create_timer(period, [this] { publish_diagnostics(); });
 }
 
 SensorStreamNode::~SensorStreamNode() {
   shutdown();  // first: the closed connection is no fault to report
-  usb_.stop();
+  port_->stop();
 }
 
-// PeerTalk frames: version, type, tag, size (big endian), then the payload. Type 200 = length + one message, 201 = heartbeat.
+// USB: PeerTalk frames - version, type, tag, size, then the payload. Type 200 = length + one message, 201 = heartbeat
+const char* SensorStreamNode::read_usb(std::span<const std::uint8_t>& message) {
+  std::array<std::uint8_t, 16> header{};
+  if (!port_->read(header.data(), header.size())) return PhonePort::kEnded;
+  const std::uint32_t type = big_endian(header.data() + 4), size = big_endian(header.data() + 12);
+  if (size > kMaxFrame) return kUnknown;
+  body_.resize(size);
+  if (!port_->read(body_.data(), size)) return PhonePort::kEnded;
+  if (type != 200 || size < 4) return nullptr;
+  if (const std::uint32_t length = big_endian(body_.data()); length <= size - 4) message = std::span(body_).subspan(4, length);
+  return nullptr;
+}
+
+// Wi-Fi: a message comes in chunks - message id, number of the chunk from 0, 1 byte "last one", size, then the bytes. Chunks of several messages may be mixed
+const char* SensorStreamNode::read_wifi(std::span<const std::uint8_t>& message) {
+  std::array<std::uint8_t, 13> header{};
+  if (!port_->read(header.data(), header.size())) return PhonePort::kEnded;
+  const std::uint32_t id = big_endian(header.data()), number = big_endian(header.data() + 4), size = big_endian(header.data() + 9);
+  if (number == 0) chunks_[id] = {};
+  const auto open = chunks_.find(id);
+  if (open == chunks_.end() || open->second.next != number || chunks_.size() > kMaxOpen || header[8] > 1 || size > kMaxFrame - open->second.bytes.size()) return kUnknown;
+  auto& bytes = open->second.bytes;
+  const std::size_t before = bytes.size();
+  bytes.resize(before + size);
+  if (!port_->read(bytes.data() + before, size)) return PhonePort::kEnded;
+  ++open->second.next;
+  if (header[8] == 0) return nullptr;
+  body_ = std::move(bytes);
+  chunks_.erase(open);
+  message = body_;
+  return nullptr;
+}
+
 // Only the phone talks: the app's own ROS 2 driver sends nothing either, so there is no way to ask the app to start streaming.
 std::string SensorStreamNode::read_frames() {
-  std::vector<std::uint8_t> body;
+  chunks_.clear();
   const double begin = now();
+  fastest_.reset();
+  behind_ = false;
   bool first = true, before = false;  // no message on this connection yet · there were some on an earlier one
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -78,16 +150,11 @@ std::string SensorStreamNode::read_frames() {
     before = counts_.any_at >= 0.0;
   }
   for (;;) {
-    std::array<std::uint8_t, 16> header{};
-    if (!usb_.read(header.data(), header.size())) return UsbPort::kEnded;
-    const std::uint32_t type = big_endian(header.data() + 4);
-    const std::uint32_t size = big_endian(header.data() + 12);
-    if (size > kMaxFrame) return "unknown data on the app's port";
-    body.resize(size);
-    if (!usb_.read(body.data(), size)) return UsbPort::kEnded;
-    if (type != 200 || size < 4) {
+    std::span<const std::uint8_t> message;  // empty = a heartbeat, or a message that is not complete yet
+    if (const char* over = wifi_ ? read_wifi(message) : read_usb(message)) return over;
+    if (message.empty()) {
       // After a replug the app may keep the connection alive without sending. A new connection is all this side can try; once, it must not get in the user's way
-      if (first && before && !renewed_ && now() - begin > kOnlyHeartbeats) {
+      if (!wifi_ && first && before && !renewed_ && now() - begin > kOnlyHeartbeats) {
         renewed_ = true;
         return "the app is connected but sends nothing - connecting once more";
       }
@@ -97,11 +164,14 @@ std::string SensorStreamNode::read_frames() {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       counts_.any_at = now();
-      if (first && before) ++counts_.reconnects;
+      if (first && before && !skipping_) ++counts_.reconnects;
     }
-    first = false;
-    const std::uint32_t length = big_endian(body.data());
-    if (length <= size - 4) on_message(body.data() + 4, length);
+    first = skipping_ = false;
+    on_message(message.data(), message.size());
+    if (behind_) {  // the app forgets its queue with the connection and goes on with what it measures now (seen on an iPhone 11 Pro Max: 0.02 s later)
+      skipping_ = true;
+      return {};
+    }
   }
 }
 
@@ -118,6 +188,26 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
       return;
     }
     const double phone_stamp = message->header.stamp;
+    if (*kind != Data::Gps) {
+      fastest_ = std::min(fastest_.value_or(arrived - phone_stamp), arrived - phone_stamp);
+      const double delay = arrived - phone_stamp - *fastest_;
+      std::lock_guard<std::mutex> lock(mutex_);
+      counts_.delay = delay;
+      if (!wifi_ && max_delay_.value() > 0.0 && delay > max_delay_.value()) {
+        ++counts_.skips;
+        counts_.skipped_at = arrived;
+        behind_ = true;
+        return;
+      }
+    }
+    if constexpr (std::is_same_v<decltype(message), std::optional<srf_engine::msgs::PointCloud2>>) thin_out(*message, pointcloud_decimation_.value());
+    if constexpr (std::is_same_v<decltype(message), std::optional<srf_engine::msgs::Image>>) {
+      if (*kind == Data::Color && !shrink(*message, color_decimation_.value())) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++counts_.bad;
+        return;
+      }
+    }
     message->header.stamp = clock_.to_local(phone_stamp, arrived, *kind == Data::Imu);
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -156,7 +246,7 @@ void SensorStreamNode::publish_diagnostics() {
   status.name = diagnostics_name_.value();
   status.hardware_id = "SensorStream";
   const auto add = [&status](std::string key, std::string value) { status.values.push_back({std::move(key), std::move(value)}); };
-  const bool connected = usb_.is_connected();
+  const bool connected = port_->is_connected();
   const bool ever = counts.any_at >= 0.0, silent = !ever || time - counts.any_at > data_timeout_.value();
   add("connected", connected ? "true" : "false");
   std::string missing;
@@ -172,6 +262,8 @@ void SensorStreamNode::publish_diagnostics() {
     add(std::string(kNames[kind]) + "_rate", fixed(elapsed > 0.0 ? messages / elapsed : 0.0, 1));
   }
   add("bad_messages", std::to_string(counts.bad));
+  add("delay", fixed(counts.delay));  // s
+  if (!wifi_ && max_delay_.value() > 0.0) add("skips", std::to_string(counts.skips));
   if (const double newest = *std::max_element(counts.at.begin(), counts.at.end()); newest >= 0.0) add("sample_age", fixed(time - newest));
   if (counts.clock_offset) add("clock_offset", fixed(*counts.clock_offset, 6));  // s: stamp - clock_offset = the phone's own time
   if (enabled_[0].value() && fresh(0)) {
@@ -183,7 +275,7 @@ void SensorStreamNode::publish_diagnostics() {
   std::string state = "streaming", since;
   if (!connected) {
     status.level = 2;
-    status.message = usb_.trouble();
+    status.message = port_->trouble();
     if (status.message.empty()) status.message = "connecting";
     state = ever ? "lost" : "starting";
     if (ever) since = " (lost " + fixed(time - counts.any_at, 0) + " s ago, trying every second)";
@@ -198,7 +290,7 @@ void SensorStreamNode::publish_diagnostics() {
     status.message = "connected, but no " + missing + " data - turn it on in the app";
   } else {
     status.level = 0;
-    status.message = all_off ? "connected, everything is off" : "ok";
+    status.message = all_off ? "connected, everything is off" : time - counts.skipped_at < kSkipsTold ? "ok - the cable is full, skipping to the newest data" : "ok";
     if (all_off) state = "stopped";
     if (!all_off && counts.reconnects > 0) status.message += " (reconnected: " + std::to_string(counts.reconnects) + ")";
   }

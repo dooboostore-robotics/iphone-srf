@@ -226,7 +226,7 @@ SRF_TEST(sensor_stream_node_reports_no_fault_while_it_shuts_down) {
       CHECK(wait_for(seen, [&] { return seen.health == "ok"; }));
     }
     std::lock_guard<std::mutex> lock(seen.mutex);
-    for (const auto& health : seen.healths) CHECK(health.find(iphone_srf::UsbPort::kEnded) == std::string::npos);
+    for (const auto& health : seen.healths) CHECK(health.find(iphone_srf::PhonePort::kEnded) == std::string::npos);
   }
 }
 
@@ -264,4 +264,41 @@ SRF_TEST(sensor_stream_node_says_to_tap_start_when_only_heartbeats_come_back) { 
   CHECK_EQ(3, connections.load());  // and only one: the user may be tapping
   tapped = true;
   CHECK(wait_for(seen, [&] { return seen.health == "ok (reconnected: 1)"; }));
+}
+
+SRF_TEST(sensor_stream_node_thins_out_the_cloud_and_drops_a_picture_it_cannot_shrink) {
+  FakeUsbmuxd usbmuxd(play(kEverything, kEverything));
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  {
+    iphone_srf::SensorStreamNode node(context, "sensor_stream",
+                                      {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}, {"enable_color", true},
+                                       {"enable_pointcloud", true}, {"pointcloud_decimation", std::int64_t{2}}, {"color_decimation", std::int64_t{2}}});
+    CHECK(wait_for(seen, [&] { return seen.cloud && seen.values["bad_messages"] != "" && seen.values["bad_messages"] != "0"; }));
+  }
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK(seen.images.empty());  // the test's picture is no real JPEG
+  if (!seen.cloud) return;
+  CHECK_EQ(1U, seen.cloud->width);  // of 2
+  CHECK_EQ(seen.cloud->data.size(), static_cast<std::size_t>(seen.cloud->row_step));
+  CHECK_EQ(seen.cloud->point_step, seen.cloud->row_step);
+}
+
+SRF_TEST(sensor_stream_node_skips_to_the_newest_when_it_is_later_than_max_delay) {
+  std::atomic<int> connections{0};
+  FakeUsbmuxd usbmuxd([&connections](const FakeUsbmuxd::Connection& connection, int number) {
+    connections = number + 1;
+    while (!connection.done() && connection.send(frame(messages::imu()))) std::this_thread::sleep_for(std::chrono::milliseconds(5));  // the same stamp: later and later
+  });
+  srf_engine::Context context;
+  Seen seen;
+  const Watch watch(context, seen);
+  iphone_srf::SensorStreamNode node(context, "sensor_stream",
+                                    {{"usbmuxd_socket", usbmuxd.path}, {"diagnostics_period", 0.05}, {"data_timeout", 60.0}, {"max_delay", 0.1}});
+  const auto begin = std::chrono::steady_clock::now();
+  CHECK(wait_for(seen, [&] { return connections >= 6 && seen.imu && seen.health.rfind("ok", 0) == 0; }));
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(4));  // without the second between tries after a fault
+  std::lock_guard<std::mutex> lock(seen.mutex);
+  CHECK_EQ(std::string("0"), seen.values["reconnects"]);  // nothing was lost
 }

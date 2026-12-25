@@ -22,21 +22,28 @@ endif()
 
 option(IPHONE_SRF_BUILD_TESTS "Build iphone_srf tests" ${PROJECT_IS_TOP_LEVEL})
 
-# iPhone on USB (usbmuxd client, clock) and one folder per supported app under nodes/ (its protocol and its node).
+# iPhone on USB (usbmuxd client) or Wi-Fi, its clock, and one folder per supported app under nodes/ (its protocol and its node).
 add_library(iphone_srf STATIC
+  src/phone_port.cpp
   src/usb_port.cpp
+  src/wifi_port.cpp
   src/clock_offset.cpp
+  src/jpeg_shrink.cpp
   src/nodes/sensor_stream/sensor_stream_protocol.cpp
+  src/nodes/rgbd/rgbd_node.cpp
   src/nodes/sensor_stream/sensor_stream_node.cpp)
 add_library(iphone_srf::iphone_srf ALIAS iphone_srf)
 target_include_directories(iphone_srf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(iphone_srf PUBLIC srf_engine::srf_engine)
+find_package(JPEG REQUIRED)  # color_decimation
+target_link_libraries(iphone_srf PUBLIC srf_engine::srf_engine PRIVATE JPEG::JPEG)
 
 if(IPHONE_SRF_BUILD_TESTS)
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
   add_executable(iphone_srf_tests
     tests/test_usb_port.cpp
+    tests/test_wifi_port.cpp
+    tests/rgbd/test_rgbd_node.cpp
     tests/sensor_stream/test_sensor_stream_protocol.cpp
     tests/sensor_stream/test_sensor_stream_node.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)

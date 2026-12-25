@@ -36,6 +36,17 @@ Big endian. 폰만 보낸다.
 | 16–19 | 길이 | 타입 200 만: 메시지의 길이 |
 | 20– | 메시지 | `SensorMessage` 하나 |
 
+## 2b. 와이파이의 조각
+
+`connection` 이 `wifi` 면 usbmuxd 도 PeerTalk 프레임도 없다: 폰이 `wifi_port` 로 TCP 연결을 열고 메시지를 조각으로 나누어 보낸다. big endian:
+
+| 바이트 | 필드 | 값 |
+|---|---|---|
+| 0–3 | 메시지 번호 | 한 메시지의 조각은 모두 같다. 여러 메시지의 조각이 섞여 올 수 있다 |
+| 4–7 | 차례 | 조각의 차례, 0 부터. 다음 차례가 아니면 연결을 닫는다 |
+| 8 | 끝 | 1 = 메시지가 다 왔다 |
+| 9–12 | 크기 | 뒤따르는 바이트 수. 메시지가 64 MiB 를 넘으면 연결을 닫는다 |
+
 ## 3. SensorMessage
 
 Protobuf 다. 메시지 하나에 한 종류의 데이터가 들고, 필드 번호가 종류를 알린다.
@@ -108,7 +119,7 @@ srf 의 `Image` 로, 인코딩 `jpeg` 로 낸다. 프레임은 늘 `color_image`
 | 2 | 프레임 | string | | |
 | 3 | height | varint | | |
 | 4 | width | varint | | |
-| 5 | fields (여러 번) | 1 name, 2 offset, 3 datatype, 4 count | 바이트 (offset) | `PointField` 와 같다 |
+| 5 | fields (여러 번) | 1 name, 2 offset, 3 datatype, 4 count | 바이트 (offset) | `PointField` 와 같다. 앱은 `rgb` 를 `UINT32` (6) 로 보내고, ROS 처럼 `FLOAT32` (7) 로 바꿔 낸다 (바이트는 같다) |
 | 6 | is_bigendian | varint | | |
 | 7 | point_step | varint | 바이트 | |
 | 8 | row_step | varint | 바이트 | |

@@ -1,9 +1,12 @@
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
 #include "messages.hpp"
+#include "srf_engine/cloud_io.hpp"
 #include "test_framework.hpp"
 
 namespace stream = iphone_srf::sensor_stream;
@@ -145,4 +148,15 @@ SRF_TEST(sensor_stream_refuses_sizes_that_do_not_fit_the_data) {
   CHECK(!parse(stream::parse_point_cloud, point_cloud(2, 9)));      // z ends outside the point
   CHECK(!parse(stream::parse_point_cloud, point_cloud(2, 8, 12)));  // a point is missing
   CHECK(!parse(stream::parse_color, bytes(2, number(1, kStamp) + bytes(5, "not a jpeg"))));
+}
+
+SRF_TEST(sensor_stream_color_of_the_points_is_read_as_ros_does) {
+  using namespace messages;
+  const std::string point = std::string(12, '\x01') + std::string("\x03\x02\x01\x00", 4);  // blue, green, red, as the app packs them
+  const auto cloud = parse(stream::parse_point_cloud, bytes(5, number(1, kStamp) + number(3, 1) + number(4, 1) + point_field("x", 0) + point_field("y", 4) + point_field("z", 8) +
+                                                                   point_field("rgb", 12, 6) + number(7, 16) + number(8, 16) + bytes(9, point)));
+  std::vector<std::array<float, 3>> points;
+  std::vector<std::array<std::uint8_t, 3>> colors;
+  CHECK(cloud && srf_engine::read_cloud(*cloud, points, colors));
+  CHECK(colors.size() == 1 && colors[0] == (std::array<std::uint8_t, 3>{1, 2, 3}));
 }

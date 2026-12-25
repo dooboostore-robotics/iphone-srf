@@ -119,13 +119,16 @@ std::uint32_t bytes_of(std::uint8_t datatype) {  // sensor_msgs/PointField, 0 = 
 }
 
 bool read_point_field(const std::uint8_t* at, std::size_t size, msgs::PointField& out) {
-  return for_each_field(at, size, [&out](std::uint64_t field, std::uint64_t value, const std::uint8_t* body, std::size_t length) {
+  const bool whole = for_each_field(at, size, [&out](std::uint64_t field, std::uint64_t value, const std::uint8_t* body, std::size_t length) {
     if (field == 1 && body != nullptr) out.name = text(body, length);
     if (field == 2 && body == nullptr) return read_u32(value, out.offset);
     if (field == 3 && body == nullptr) out.datatype = value <= msgs::PointField::FLOAT64 ? static_cast<std::uint8_t>(value) : std::uint8_t{0};
     if (field == 4 && body == nullptr) return read_u32(value, out.count);
     return true;
   });
+  // The app calls its packed color UINT32. In ROS "rgb" is the same 4 bytes called FLOAT32, and readers that check would see no color
+  if (out.name == "rgb" && out.datatype == msgs::PointField::UINT32) out.datatype = msgs::PointField::FLOAT32;
+  return whole;
 }
 
 bool fits(const msgs::PointCloud2& cloud) {
