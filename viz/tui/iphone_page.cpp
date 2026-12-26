@@ -23,7 +23,7 @@ IphonePage::IphonePage(const srf_viz::core::DeviceStatus& status, srf_viz::tui::
       const std::string rate = now ? srf_viz::core::DeviceStatus::value(*now, stream.rate, "off") : "off";
       return rate != "off";
     };
-    add<srf_viz::tui::ToggleItem>(std::to_string(++key), srf_viz::tr(stream.label), on, [this, stream](bool next) { enable(stream.parameter, srf_viz::tr(stream.label), next); });
+    add<srf_viz::tui::ToggleItem>(std::to_string(++key), srf_viz::i18n::tr_later(stream.label), on, [this, stream](bool next) { enable(stream.parameter, srf_viz::tr(stream.label), next); });
   }
 }
 
