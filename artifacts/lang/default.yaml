@@ -9,7 +9,7 @@ translation:
   "iphone-srf.common.point_cloud": "point cloud"
   "iphone-srf.common.s_connected": "%s s · connected %s"
   "iphone-srf.common.sample_age": "sample age"
-  "iphone-srf.common.sends_no_values_check_that": "%s sends no values. Check that the node %s runs on the chosen robot"
+  "iphone-srf.common.sends_no_values_check_that": "%s sends no values. Check that the node %s runs on the chosen app"
   "iphone-srf.common.the_imu_is_off_turn": "The IMU is off. Turn it on with the imu button in the iPhone panel on the right"
   "iphone-srf.common.turning": "turning"
   "iphone-srf.iphone.color_topic": "color topic"

@@ -9,7 +9,7 @@ translation:
   "iphone-srf.common.point_cloud": "점 구름"
   "iphone-srf.common.s_connected": "%s s · 연결 %s"
   "iphone-srf.common.sample_age": "값의 나이"
-  "iphone-srf.common.sends_no_values_check_that": "%s 값이 오지 않는다. 고른 로봇에 %s 노드가 켜져 있는지 보세요"
+  "iphone-srf.common.sends_no_values_check_that": "%s 값이 오지 않는다. 고른 앱에 %s 노드가 켜져 있는지 보세요"
   "iphone-srf.common.the_imu_is_off_turn": "IMU가 꺼져 있다. 오른쪽 iPhone 패널의 imu 단추로 켜세요"
   "iphone-srf.common.turning": "회전"
   "iphone-srf.iphone.color_topic": "색 토픽"

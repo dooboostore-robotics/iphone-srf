@@ -82,7 +82,7 @@ SRF_TEST(iphone_screen_switches_a_topic_through_the_node_parameter) {
 SRF_TEST(iphone_tab_says_why_there_is_nothing_to_see) {
   using iphone_srf::viz::trouble;
   const auto has = [](const std::string& text, const char* what) { return text.find(what) != std::string::npos; };
-  CHECK(has(trouble(std::nullopt, "iPhone", "sensor_stream"), "sensor_stream runs on the chosen robot"));
+  CHECK(has(trouble(std::nullopt, "iPhone", "sensor_stream"), "sensor_stream runs on the chosen app"));
   msgs::DiagnosticStatus status;
   status.level = 2;
   status.message = "plug it in";
