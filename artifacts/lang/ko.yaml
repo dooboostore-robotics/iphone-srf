@@ -1,4 +1,4 @@
-extends: default.yaml
+extends: ./default.yaml
 translation:
   "iphone-srf.common.acceleration": "가속도"
   "iphone-srf.common.bad_messages": "깨진 메시지"
