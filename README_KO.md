@@ -337,7 +337,7 @@ IMU 의 가속도 말고는 값을 온 그대로 넘긴다. 오른쪽 칸은 자
 | 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴, 키 `y` → "iPhone" 화면) |
 | 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (탭과 panel "iPhone") |
 
-각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받는다: 노드의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 노드 이름 (기본값 `"sensor_stream"`)이다. Qt 와 웹은 처음에 읽을 토픽 (`imu/data`, `gps/fix`, `color_image/compressed`) 도 받는다. 사용자가 패널에서 고른 것이 이긴다. 웹 플러그인의 `configure()` 가 이 저장소의 `artifacts/viz/web` (`viz/web/index.ts` 로 지은 `iphone_srf.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없다.
+각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받는다: 노드의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 노드 이름 (기본값 `"sensor_stream"`)이다. Qt 와 웹은 처음에 읽을 토픽 (`imu/data`, `gps/fix`, `color_image/compressed`) 도 받는다. 사용자가 패널에서 고른 것이 이긴다. 웹 플러그인의 `configure()` 가 이 저장소의 `artifacts/viz/web` (`viz/web/*.ts` 로 지은 `iphone_srf.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없다.
 
 각 라이브러리는 해당 srf-viz target (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`) 이 있을 때만 빌드된다. 앱 뷰어가 직접 `viz/` 를 추가한다 — 여러 번 추가해도 안전하다:
 
