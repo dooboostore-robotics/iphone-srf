@@ -11,7 +11,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Changed
 
-- The web plugin is written in TypeScript with SWC (`viz/web/*.ts`) and built into one file, `artifacts/viz/web/iphone_srf.js`, served as `/iphone_srf.js` (was `/plugins/iphone.js`). It looks and works as before, and needs a srf-viz that serves `/swc.js`.
+- The web plugin is written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/iphone_srf.js`, served as `/iphone_srf.js` (was `/plugins/iphone.js`). It looks and works as before, and needs a srf-viz that serves `/swc.js`.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).
 - Terminal viewer: the menu key of the iPhone screen is `y` (`u` is the drone teleop of srf-viz).
 
