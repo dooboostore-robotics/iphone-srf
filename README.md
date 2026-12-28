@@ -337,7 +337,7 @@ Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-v
 | Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `y` → "iPhone" screen) |
 | Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (tab and panel "iPhone") |
 
-Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The Qt and web ones also take the topics to start with (`imu/data`, `gps/fix`, `color_image/compressed`); what the user picks in the panel wins. The web plugin's `configure()` adds this repo's `viz/web/www` (holding `plugins/iphone.js`) to the gateway's static folders, so the app needs no copy of the JS.
+Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The Qt and web ones also take the topics to start with (`imu/data`, `gps/fix`, `color_image/compressed`); what the user picks in the panel wins. The web plugin's `configure()` adds this repo's `artifacts/viz/web` (holding `iphone_srf.js`, built from `viz/web/index.ts`) to the gateway's static folders, so the app needs no copy of the JS.
 
 Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). An app viewer adds `viz/` itself — adding it more than once is safe:
 
@@ -395,7 +395,7 @@ include/iphone_srf/  usb_port.hpp  clock_offset.hpp       any app
 src/                 the same
 tests/               test_usb_port.cpp  sensor_stream/
 sim/                 simulated phone for srf-simulator, and the fake (fake_usbmuxd.hpp) the tests use — see "Simulator"
-viz/                 viewer plugins: core/ qt/ tui/ web/ (+ web/www/plugins/iphone.js) — see "Viewer plugins"
+viz/                 viewer plugins: core/ qt/ tui/ web/ — see "Viewer plugins"
 ```
 
 ## License

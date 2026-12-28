@@ -39,7 +39,7 @@ class IphoneReport {
 // 진단 값 하나 (없으면 fallback). Qt 가 쓴다: device_status.hpp 는 Qt 의 emit 매크로와 부딪쳐서 거기서 못 읽는다
 [[nodiscard]] std::string value(const srf_engine::msgs::DiagnosticStatus& status, const char* key, const char* fallback = "-");
 
-// 메인 탭 가운데의 글: 그래프에 값이 왜 없고 무엇을 하면 되는지 (웹의 iphone.js trouble 과 같은 글). 아무 일 없으면 빈 글. status = 3 초 안에 온 것
+// 메인 탭 가운데의 글: 그래프에 값이 왜 없고 무엇을 하면 되는지 (웹의 index.ts trouble 과 같은 글). 아무 일 없으면 빈 글. status = 3 초 안에 온 것
 [[nodiscard]] std::string trouble(const std::optional<srf_engine::msgs::DiagnosticStatus>& status, const std::string& name, const std::string& node);
 
 }  // namespace iphone_srf::viz

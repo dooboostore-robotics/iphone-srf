@@ -32,7 +32,7 @@ std::string module_path(const std::string& status_name, const std::string& node,
   add("imu", imu_topic, "imu/data");
   add("gps", gps_topic, "gps/fix");
   add("color", color_topic, "color_image/compressed");
-  return "/plugins/iphone.js" + query;
+  return "/iphone_srf.js" + query;
 }
 
 }  // namespace

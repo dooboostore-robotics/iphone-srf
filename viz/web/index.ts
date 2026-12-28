@@ -4,8 +4,8 @@
 //   Right panel "iPhone": status, message, rates, sample age, clock offset, position, the topics to read, then one on/off button per kind of data (the node's
 //     enable_* parameters through params/set; the state comes back in the same status).
 // Module URL options: ?status=<diagnostics name> · ?node=<SensorStreamNode> · ?imu=<imu topic> · ?gps=<gps topic> · ?color=<compressed color topic>
-import { say, t } from '../i18n.js';
-import { button, buttonRow, element, row, setLevel } from './util.js';
+import { say, t } from 'srf-viz/i18n';
+import { button, buttonRow, element, row, setLevel } from 'srf-viz/util';
 
 const params = new URL(import.meta.url).searchParams;
 const NAME = params.get('status') || 'iPhone';
@@ -16,7 +16,7 @@ const COLOR_TOPIC = params.get('color') || 'color_image/compressed';
 const KIND_IMAGE = 17;
 const LEVELS = ['ok', 'warn', 'bad'];
 const NO_DATA = 3000;  // ms
-const STREAMS = [  // [diagnostics key ("off" when switched off), parameter, label, line of the rate graph]
+const STREAMS: [key: string, parameter: string, label: SrfViz.Said, line: { name: SrfViz.Said; color: string }][] = [  // [diagnostics key ("off" when switched off), parameter, label, line of the rate graph]
   ['imu_rate', 'enable_imu', 'imu', { name: 'IMU', color: '#cdd6e4' }],
   ['color_rate', 'enable_color', t('iphone-srf.common.color'), { name: t('iphone-srf.common.color'), color: '#f0b35a' }],
   ['depth_rate', 'enable_depth', t('iphone-srf.common.depth'), { name: t('iphone-srf.common.depth'), color: '#b48cff' }],
@@ -38,17 +38,28 @@ const STYLE = `
 `;
 
 const DEGREES = 180 / Math.PI;
-function rollPitchYaw({ x, y, z, w }) {
+function rollPitchYaw({ x, y, z, w }: SrfViz.Messages[5]['orientation']) {
   return [Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))),
     Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))].map((angle) => angle * DEGREES);
 }
 
-export function init(host) {
+type Diagnostics = SrfViz.Messages[10];
+type Imu = SrfViz.Messages[5];
+type Fix = SrfViz.Messages[22];
+type Image = SrfViz.Messages[17];
+type Results = { results?: { successful: boolean; reason?: string }[] };
+type IphoneHost = {
+  onTopic(name: 'diagnostics', callback: (message: Diagnostics) => void): () => void;
+  onTopic(name: string, callback: (image: Image) => void): () => void;
+  rpc(method: 'params/set', params: { node: string; parameters: Record<string, unknown> }): Promise<Results>;
+} & Parameters<HTMLElementTagNameMap['srf-topic-picker']['start']>[0];
+
+function iphone(host: IphoneHost) {
   // ---- the device's last status: the panel, the tab and its notice all read it here ----
-  let latest = null;
+  let latest: Diagnostics['status'][number] | null = null;
   let at = 0;
   const fresh = () => !!latest && performance.now() - at <= NO_DATA;
-  const get = (key) => (latest?.values || []).find((entry) => entry.key === key)?.value ?? '-';
+  const get = (key: string) => (latest?.values || []).find((entry) => entry.key === key)?.value ?? '-';
 
   // ---- right panel: status, then the switches ----
   const body = host.addPanel('iPhone');
@@ -67,9 +78,9 @@ export function init(host) {
       const next = get(key) === 'off';
       b.disabled = true;
       const r = await host.rpc('params/set', { node: NODE, parameters: { [param]: next } })
-        .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
+        .catch((error): Results => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
-      const result = (r.results || [])[0] || {};
+      const result: Partial<NonNullable<Results['results']>[number]> = (r.results || [])[0] || {};
       host.toast?.(result.successful ? t((tr) => `${tr(label)}: ${next ? tr('iphone-srf.iphone.on') : tr('iphone-srf.iphone.off')}`) : t((tr) => `${tr(label)}: ${result.reason || tr('iphone-srf.iphone.failed_2')}`));
     });
     say(b, t('iphone-srf.iphone.parameter_2', NODE, param), 'title');
@@ -106,18 +117,18 @@ export function init(host) {
   // Why there is nothing to see, and what to do about it ('' = all is well)
   const trouble = () => {
     if (!fresh()) return t('iphone-srf.common.sends_no_values_check_that', NAME, NODE);
-    if (get('connected') !== 'true') return t('iphone-srf.common.is_not_connected', NAME, latest.message);
+    if (get('connected') !== 'true') return t('iphone-srf.common.is_not_connected', NAME, latest!.message);
     if (get('imu_rate') === 'off') return t('iphone-srf.common.the_imu_is_off_turn');
     if (imu.available === false) return t('iphone-srf.iphone.nobody_publishes_now_choose_another_2', imu.topic, 'iPhone');
-    return Number(get('imu_rate')) > 0 ? '' : latest.message;
+    return Number(get('imu_rate')) > 0 ? '' : latest!.message;
   };
-  const pick = (options) => {  // settings: which topics this tab reads, above the switches
+  const pick = (options: Parameters<HTMLElementTagNameMap['srf-topic-picker']['start']>[1]) => {  // settings: which topics this tab reads, above the switches
     const picker = document.createElement('srf-topic-picker');
     picker.start(host, { qos: 'sensor', ...options });
     buttons.before(picker);
     return picker;
   };
-  const onImu = (message) => {
+  const onImu = (message: Imu) => {
     if (!fresh()) return;  // another device of this robot may use the same topic
     const { stamp } = message.header, { orientation: q, angular, linear } = message;
     const known = q.x !== 0 || q.y !== 0 || q.z !== 0;  // exactly "no turn" = the phone gives no orientation
@@ -142,20 +153,20 @@ export function init(host) {
     host.rpc(wanted ? 'topic/subscribe' : 'topic/unsubscribe', { name: colorTopic }).catch(() => { receiving = !wanted; });
   };
   new MutationObserver(receive).observe(view.panel, { attributes: true, attributeFilter: ['class'] });
-  const onColor = async (image) => {
+  const onColor = async (image: Image) => {
     if (drawing || !receiving || image.encoding !== 'jpeg') return;
     colorAt = performance.now();
     drawing = true;
     try {
       const bitmap = await createImageBitmap(new Blob([image.data], { type: 'image/jpeg' }));
       if (video.width !== bitmap.width || video.height !== bitmap.height) { video.width = bitmap.width; video.height = bitmap.height; }
-      video.getContext('2d').drawImage(bitmap, 0, 0);
+      video.getContext('2d')!.drawImage(bitmap, 0, 0);
       bitmap.close();
     } catch { /* a broken picture: the next one comes */ }
     drawing = false;
   };
-  let stopColor = null;
-  const listenColor = (topic) => {
+  let stopColor: (() => void) | null = null;
+  const listenColor = (topic: string) => {
     if (receiving) host.rpc('topic/unsubscribe', { name: colorTopic }).catch(() => {});
     receiving = false;
     stopColor?.();
@@ -166,8 +177,8 @@ export function init(host) {
   listenColor(pick({ label: t('iphone-srf.iphone.color_topic'), type: 'sensor_msgs/Image', kind: KIND_IMAGE, topic: COLOR_TOPIC, key: 'iphone.color', onChange: listenColor }).topic);
 
   // ---- position ----
-  let fix = null, fixAt = 0;
-  const onFix = (message) => {
+  let fix: Fix | null = null, fixAt = 0;
+  const onFix = (message: Fix) => {
     if (!fresh()) return;
     fix = message;
     fixAt = performance.now();
@@ -193,7 +204,7 @@ export function init(host) {
       now.textContent = '';
       return;
     }
-    setLevel(status, latest.message || '-', LEVELS[Math.min(latest.level, 2)]);
+    setLevel(status, latest!.message || '-', LEVELS[Math.min(latest!.level, 2)]);
     STREAMS.forEach(([key, , label], i) => {
       const off = get(key) === 'off';
       setLevel(rates[i], off ? t('iphone-srf.iphone.off') : `${get(key)} Hz`);
@@ -205,7 +216,7 @@ export function init(host) {
     setLevel(age, t('iphone-srf.common.s_connected', get('sample_age'), get('connected')));
     setLevel(clock, get('clock_offset') === '-' ? '-' : `${Number(get('clock_offset')).toFixed(3)} s`);
     setLevel(position, place());
-    now.textContent = latest.message || '';
+    now.textContent = latest!.message || '';
   };
   host.onTopic('diagnostics', (message) => {
     for (const item of (message.status || [])) {
@@ -220,3 +231,5 @@ export function init(host) {
   setInterval(show, 1000);
   show();
 }
+
+export const plugins = { iphone };
