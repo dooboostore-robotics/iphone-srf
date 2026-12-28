@@ -96,7 +96,8 @@ SRF_TEST(sensor_stream_node_puts_chunks_together_over_wifi_and_takes_the_phone_b
     phone.send(image[0] + motion[0]);  // an IMU message between the chunks of an image
     for (std::size_t i = 1; i < image.size(); ++i) phone.send(image[i]);
     CHECK(seen.wait([&] { return seen.imus == 1 && seen.depth; }));
-    phone.send(image[1]);  // the middle of a message that never began: not this app, or bytes were lost
+    // the middle of a message that never began: not this app, or bytes were lost. All at once: the node hangs up at the first wrong byte
+    CHECK_EQ(static_cast<ssize_t>(image[1].size()), ::send(phone.fd, image[1].data(), image[1].size(), 0));
     CHECK(seen.wait([&] { return seen.health.find("unknown data") != std::string::npos || seen.health.find("waiting for the iPhone") != std::string::npos; }));
   }
   {
