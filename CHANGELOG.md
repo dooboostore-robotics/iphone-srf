@@ -17,6 +17,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Fixed
 
+- Qt: the switches of the streams do not hold up the window while the robot does not answer.
 - `pointcloud`: the field `rgb` is `FLOAT32` as in ROS (the app calls the same bytes `UINT32`), so that maps made from it are no longer gray.
 - With a phone that macOS knows over Wi-Fi in the list, the one on the cable is used.
 - `imu/data`: the acceleration was 9.8 times too small, had the opposite sign and lacked gravity. The app sends g the way Core Motion does (measured on a real iPhone); it is now m/s² with gravity (REP 145). `imu_gravity_removed` of srf-localization's `visual_odometry` is no longer needed for the iPhone. The simulated phone sends what the real one sends; its option `gravity` is gone.
