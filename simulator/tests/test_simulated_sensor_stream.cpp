@@ -16,7 +16,7 @@
 #include "iphone_srf/simulator/simulated_sensor_stream.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/math.hpp"
-#include "srf_engine/time/time.hpp"
+#include "srf_engine/time/simulated_time_source.hpp"
 #include "test_framework.hpp"
 
 namespace msgs = srf_engine::msgs;

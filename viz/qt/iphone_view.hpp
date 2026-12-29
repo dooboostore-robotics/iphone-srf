@@ -10,7 +10,7 @@
 
 #include "core/iphone_options.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/topic.hpp"
+#include "srf_engine/topic/subscription.hpp"
 
 class QCheckBox;
 class QGridLayout;

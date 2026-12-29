@@ -14,7 +14,6 @@
 #include "iphone_srf/usb_port.hpp"
 #include "iphone_srf/wifi_port.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/topic.hpp"
 #include "srf_engine/util/strings.hpp"
 #include "touch_area.hpp"
 

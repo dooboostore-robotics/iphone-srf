@@ -15,7 +15,6 @@
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
 #include "iphone_srf/phone_port.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/time/timer.hpp"
 
 namespace iphone_srf {
 

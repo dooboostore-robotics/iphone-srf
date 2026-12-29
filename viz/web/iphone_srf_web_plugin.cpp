@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "srf_engine/net/net_protocol.hpp"
-#include "srf_engine/topic.hpp"
 
 namespace iphone_srf::viz {
 
