@@ -10,7 +10,7 @@ English · [한국어](README_KO.md)
 
 | Tried on a real iPhone | Camera and depth | The cable can come out |
 |---|---|---|
-| Motion at 50 Hz and GPS arrive. What was seen and what is assumed is [written down](#what-is-known-and-what-is-assumed). | There are topics for them, but so far they were tested against a stand-in only. | It connects again by itself when the phone is back. |
+| Motion at 50 Hz and GPS arrive. What was seen and what is assumed is [written down](#what-is-known-and-what-is-assumed). | Depth and the colored point cloud come over Wi-Fi. The color picture was tested against a stand-in only so far. | It connects again by itself when the phone is back. |
 
 ## Try it: without a phone
 
@@ -37,7 +37,7 @@ iPhone driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2�
 
 | App | Made by | App Store | Node | State |
 |---|---|---|---|---|
-| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (free) | `iphone_srf::SensorStreamNode` | IMU and GPS work on a real iPhone (no lidar, 2026-12-23). Color did not arrive from it; color, depth and point cloud are tested against a stand-in only. |
+| **SensorStream, powered by ROS 2** | Martijn Habers | [id6764622202](https://apps.apple.com/app/id6764622202) (free) | `iphone_srf::SensorStreamNode` | IMU and GPS work on a real iPhone (no lidar, 2026-12-23). Depth and the point cloud come from an iPhone 11 Pro Max [over Wi-Fi](#over-wi-fi). The color picture did not arrive over USB and is tested against a stand-in only. |
 
 Do not mix it up with **Sensor-Stream** by Yerim Lab (id6783206955): a different app that does not work with this driver.
 
