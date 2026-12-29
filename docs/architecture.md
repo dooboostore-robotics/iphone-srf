@@ -69,7 +69,7 @@ sequenceDiagram
     end
 ```
 
-The stamp: the message that came fastest gives the offset between the two clocks. It may creep up by 0.1 ms per second, and a jump of more than 1 s starts over. Only the IMU sets it; the others use it, unless no IMU message came for a second. A stamp that does not fit that clock is replaced by the arrival time.
+The stamp: the message that came fastest gives the offset between the two clocks. It may creep up by 0.1 ms per second, and only a clock that goes back by more than 1 s, or a new connection, starts over: a message that comes late keeps its old time. Only the IMU sets it; the others use it, unless no IMU message came for a second. A stamp that does not fit that clock is replaced by the arrival time.
 
 ## States
 

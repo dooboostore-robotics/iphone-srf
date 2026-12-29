@@ -5,7 +5,8 @@
 namespace iphone_srf {
 
 // Maps the phone's clock onto this computer's (s): transfer only ever adds delay, so the message that came fastest tells the
-// offset. The offset may creep up by 0.1 ms per second (clock drift); a jump of more than 1 s starts over.
+// offset. The offset may creep up by 0.1 ms per second (clock drift); only a clock that went back by more than 1 s starts over.
+// A message that is late, by however much, keeps its old time.
 // One phone = one clock: small messages (IMU) set the offset. Large ones (images) take longer on the cable and only use it,
 // unless no small one came for a second (the IMU is off).
 class ClockOffset {

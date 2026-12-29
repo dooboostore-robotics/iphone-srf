@@ -139,7 +139,9 @@ const char* SensorStreamNode::read_wifi(std::span<const std::uint8_t>& message) 
   const std::uint32_t id = big_endian(header.data()), number = big_endian(header.data() + 4), size = big_endian(header.data() + 9);
   if (number == 0) chunks_[id] = {};
   const auto open = chunks_.find(id);
-  if (open == chunks_.end() || open->second.next != number || chunks_.size() > kMaxOpen || header[8] > 1 || size > kMaxFrame - open->second.bytes.size()) return kUnknown;
+  std::size_t waiting = 0;  // all unfinished messages together: a wrong sender must not fill the memory
+  for (const auto& [other, chunk] : chunks_) waiting += chunk.bytes.size();
+  if (open == chunks_.end() || open->second.next != number || chunks_.size() > kMaxOpen || header[8] > 1 || size > kMaxFrame - waiting) return kUnknown;
   auto& bytes = open->second.bytes;
   const std::size_t before = bytes.size();
   bytes.resize(before + size);
@@ -157,6 +159,7 @@ std::string SensorStreamNode::read_frames() {
   chunks_.clear();
   const double begin = now();
   fastest_.reset();
+  clock_ = {};  // it may be another phone
   behind_ = false;
   bool first = true, before = false;  // no message on this connection yet · there were some on an earlier one
   {

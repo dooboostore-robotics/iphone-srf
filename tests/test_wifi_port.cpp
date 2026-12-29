@@ -111,6 +111,26 @@ SRF_TEST(sensor_stream_node_puts_chunks_together_over_wifi_and_takes_the_phone_b
   CHECK(seen.wait([&] { return seen.imus == 2; }));
 }
 
+SRF_TEST(sensor_stream_node_hangs_up_on_unfinished_messages_without_end) {
+  const int port = free_port();
+  srf_engine::Context context;
+  iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"connection", std::string("wifi")}, {"wifi_port", std::int64_t{port}}});
+  const Phone phone(port);
+  const auto big = [](std::uint32_t value) { return std::string{static_cast<char>(value >> 24), static_cast<char>(value >> 16), static_cast<char>(value >> 8), static_cast<char>(value)}; };
+  const std::string part(16U << 20U, '\0');
+  bool open = true;
+  std::size_t sent = 0;
+  for (std::uint32_t id = 0; open && id < 32; ++id) {  // the first chunk of one message after the other, none ends
+    const std::string chunk = big(id) + big(0) + '\0' + big(static_cast<std::uint32_t>(part.size())) + part;
+    for (std::size_t at = 0; open && at < chunk.size();) {
+      const auto n = ::send(phone.fd, chunk.data() + at, chunk.size() - at, MSG_NOSIGNAL);
+      if (n > 0) at += static_cast<std::size_t>(n), sent += static_cast<std::size_t>(n);
+      else open = false;
+    }
+  }
+  CHECK(!open && sent < (100U << 20U));
+}
+
 // On a real iPhone the connection comes first and Start Streaming later; the app does not connect again when it is hung up on
 SRF_TEST(wifi_port_keeps_a_quiet_phone_until_another_connection_comes) {
   std::atomic<int> sessions{0}, bytes{0};
