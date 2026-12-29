@@ -4,6 +4,7 @@ import { drawDepth } from 'srf-viz/util';
 import defineIphone, { STREAMS, type Iphone } from './Iphone.ts';
 import defineIphoneView, { VIEW_STREAMS, type IphoneView, type Stream } from './IphoneView.ts';
 import { Pictures, type PictureHost } from './Pictures.ts';
+import defineTouchPad, { type Touch, type TouchPad } from './TouchPad.ts';
 
 const NO_DATA = 3000;  // ms
 
@@ -16,10 +17,14 @@ function rollPitchYaw({ x, y, z, w }: SrfViz.Messages[5]['orientation']) {
 type Diagnostics = SrfViz.Messages[10];
 type Imu = SrfViz.Messages[5];
 type Fix = SrfViz.Messages[22];
+type Text = SrfViz.Messages[2];
+const KIND_STRING = 2;
+const LINES = STREAMS.filter(([, , , line]) => line);  // of the rate graph
 type Results = { results?: { successful: boolean; reason?: string }[] };
 type Picker = HTMLElementTagNameMap['srf-topic-picker'];
 export type PhoneHost = {
   onTopic(name: 'diagnostics', callback: (message: Diagnostics) => void): () => void;
+  onTopic(name: `${string}touch`, callback: (message: Text) => void): () => void;
   rpc(method: 'params/set', params: { node: string; parameters: Record<string, unknown> }): Promise<Results>;
 } & PictureHost & Parameters<Picker['start']>[0];
 
@@ -31,6 +36,8 @@ export class Phone {
   private readonly node: string;
   private readonly chart = document.createElement('srf-time-chart');
   private readonly attitude = document.createElement('srf-attitude');
+  private readonly touch = document.createElement(defineTouchPad(window)) as TouchPad;
+  private readonly source = Math.random().toString(36).slice(2);  // this page, for the node: one viewer at a time has the screen
   private readonly cells = this.makeCells();
   private readonly color: Pictures;
   private readonly depth: Pictures;
@@ -53,11 +60,13 @@ export class Phone {
     for (const stream of VIEW_STREAMS) view.streams[stream] = !off(own).includes(stream);
     view.chart = this.chart;
     view.attitude = this.attitude;
+    view.touch = this.touch;
     view.changed = () => {
       host.router.replaceUpsertSearchParam({ [own]: VIEW_STREAMS.filter((stream) => !view.streams[stream]) });
       this.receive();
     };
     view.fold = panel.fold = (open) => {
+      this.touch.lift();
       view.setOpen(open), panel.setOpen(open);
       const others = off('iphoneoff').filter((name) => name !== this.name);
       host.router.replaceUpsertSearchParam({ iphoneoff: open ? others : [...others, this.name] });
@@ -82,6 +91,9 @@ export class Phone {
     this.color.listen(this.pick('color', { label: t('iphone-srf.iphone.color_topic'), type: 'sensor_msgs/Image', kind: 17, topic: 'color_image/compressed', onChange: (topic) => this.color.listen(topic) }).topic);
     this.depth.listen(this.pick('depth', { label: t('iphone-srf.iphone.depth_topic'), type: 'sensor_msgs/Image', kind: 17, topic: 'depth_image', onChange: (topic) => this.depth.listen(topic) }).topic);
     this.pick('gps', { label: t('iphone-srf.iphone.gps_topic'), type: 'sensor_msgs/NavSatFix', kind: 22, topic: 'gps/fix', onMessage: (message: Fix) => this.onFix(message), onChange: () => { this.fix = null; this.chart.clear(); } });
+    this.touch.press = (touch) => { if (this.fresh()) this.send(touch); };
+    host.registerTopic({ name: this.topic('touch'), kind: KIND_STRING, qos: 'sensor', source: 'iPhone' }).catch(() => {});
+    host.onTopic(this.topic('touch') as 'touch', (message) => { if (this.touches()) this.touch.show(JSON.parse(message.data)); });
     host.onTopic('diagnostics', (message) => this.onDiagnostics(message));
   }
 
@@ -96,6 +108,7 @@ export class Phone {
     }
     this.panel.show(live ? this.status : null, this.place());
     this.view.show(live ? this.status : null);
+    if (!this.touches()) this.touch.show(null);
   }
 
   /** another App is the reference now */
@@ -105,6 +118,13 @@ export class Phone {
     this.refresh();
   }
 
+  /** does the node publish touches? */
+  private touches() { return this.fresh() && !['off', '-'].includes(this.get('touch_rate')); }
+  private send(touch: Touch) {
+    const writer = new this.host.Writer();
+    writer.str(JSON.stringify({ source: this.source, ...touch }));
+    this.host.sendBinary(this.topic('touch_input'), KIND_STRING, writer.result());
+  }
   private wants(stream: Stream) { return this.view.open && this.view.streams[stream]; }
   /** what is wanted has changed */
   private receive() {
@@ -128,7 +148,7 @@ export class Phone {
       acceleration: chart.cell({ title: t('iphone-srf.common.acceleration'), unit: 'm/s²', lines: [{ name: 'x' }, { name: 'y' }, { name: 'z' }], minRange: 2 }),
       turning: chart.cell({ title: t('iphone-srf.common.turning'), unit: '°/s', lines: [{ name: 'x' }, { name: 'y' }, { name: 'z' }], minRange: 10, digits: 1 }),
       orientation: chart.cell({ title: t('iphone-srf.iphone.orientation'), unit: '°', lines: [{ name: 'roll' }, { name: 'pitch' }, { name: 'yaw' }], minRange: 10, wrap: 360, digits: 1 }),
-      rate: chart.cell({ title: t('iphone-srf.iphone.messages_per_second'), unit: 'Hz', lines: STREAMS.map(([, , , line]) => line), gap: 3, minRange: 10, floor: 0, digits: 1 }),
+      rate: chart.cell({ title: t('iphone-srf.iphone.messages_per_second'), unit: 'Hz', lines: LINES.map(([, , , line]) => line!), gap: 3, minRange: 10, floor: 0, digits: 1 }),
       gps: chart.cell({ title: t('iphone-srf.iphone.gps_error'), unit: 'm', lines: [{ name: t('iphone-srf.iphone.sideways'), color: '#cdd6e4' }, { name: t('iphone-srf.iphone.upward'), color: '#f0b35a' }], gap: 5, minRange: 5, floor: 0, digits: 1, optional: true }),
     };
   }
@@ -165,7 +185,7 @@ export class Phone {
       if (item.name !== this.name) continue;
       this.status = item;
       this.statusAt = performance.now();
-      this.cells.rate.push(message.header.stamp, STREAMS.map(([key]) => Number(this.get(key))));  // "off" → a gap
+      this.cells.rate.push(message.header.stamp, LINES.map(([key]) => Number(this.get(key))));  // "off" → a gap
       this.refresh();
     }
   }

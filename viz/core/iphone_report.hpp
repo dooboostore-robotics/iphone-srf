@@ -18,13 +18,14 @@ struct Stream {
   const char* parameter;
   const char* label;
   const char* panel;    // 오른쪽 패널의 이름
-  std::uint32_t color;  // 초당 횟수 그래프의 선 (0xRRGGBB)
+  std::uint32_t color;  // 초당 횟수 그래프의 선 (0xRRGGBB). 0 = 선 없음 (터치는 늘 같다)
 };
-inline constexpr std::array<Stream, 5> kStreams{{{"imu_rate", "enable_imu", "IMU", "imu", 0xcdd6e4},
+inline constexpr std::array<Stream, 6> kStreams{{{"imu_rate", "enable_imu", "IMU", "imu", 0xcdd6e4},
                                                  {"color_rate", "enable_color", srf_viz::i18n::tr_later("iphone-srf.common.color"), srf_viz::i18n::tr_later("iphone-srf.common.color"), 0xf0b35a},
                                                  {"depth_rate", "enable_depth", srf_viz::i18n::tr_later("iphone-srf.common.depth"), srf_viz::i18n::tr_later("iphone-srf.common.depth"), 0xb48cff},
                                                  {"pointcloud_rate", "enable_pointcloud", srf_viz::i18n::tr_later("iphone-srf.common.point_cloud"), srf_viz::i18n::tr_later("iphone-srf.common.point_cloud"), 0x2fa8b5},
-                                                 {"gps_rate", "enable_gps", "GPS", "gps", 0x9ccc65}}};
+                                                 {"gps_rate", "enable_gps", "GPS", "gps", 0x9ccc65},
+                                                 {"touch_rate", "enable_touch", srf_viz::i18n::tr_later("iphone-srf.iphone.touch"), srf_viz::i18n::tr_later("iphone-srf.iphone.touch"), 0}}};
 
 class IphoneReport {
  public:

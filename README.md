@@ -94,6 +94,7 @@ Set the node parameter `connection` to `wifi`. The direction is the other way ro
 | Depth | `depth_image` | `Image`, encoding `16UC1`, 256×192 | sent by the phone | up to 30 Hz | back camera: with LiDAR only (iPhone 12 Pro and later Pro models) | `enable_depth` |
 | Point cloud | `pointcloud` | `PointCloud2` | sent by the phone | not documented | not documented | `enable_pointcloud` |
 | GPS | `gps/fix` | `NavSatFix` | sent by the phone | not documented | any | `enable_gps` (off by default: it tells where you are) |
+| [Touches](#touches) | `touch` | `String`, JSON | | 50 Hz | any, also none: pressed in a viewer | `enable_touch` |
 
 The topic names are those of the app's own ROS 2 driver; the rates and the depth size are from its store page. Everything can run at once: the IMU keeps its pace next to 30 Hz of color and depth (tested with the stand-in; a real cable is slower). Turn off what you do not use in the app as well, it only takes cable time.
 
@@ -222,8 +223,10 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 |---|---|---|
 | `enable_imu` | `true` | Publish the IMU. Changeable at run time |
 | `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | Publish the color camera / depth / point cloud / position. Changeable at run time |
+| `enable_touch` | `false` | Publish what is pressed in a viewer on `touch` — see [Touches](#touches). Works without a phone too. Changeable at run time |
 | `prefix` | none | Goes in front of every topic (`iphone_left` → `iphone_left/imu/data`) and, with `_`, of every frame (`iphone_left_imu_link`): one node per phone — see [Several phones](#several-phones) (read-only) |
 | `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | see [Topics](#topics) | Topic names (read-only) |
+| `touch_topic` | `touch` | The viewers send to `<touch_topic>_input` (read-only) |
 | `imu_frame` | `imu_link` | Frame of the IMU (read-only) |
 | `port` | `2345` | The app's USB port (read-only) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | Where usbmuxd listens, the same on Linux and macOS (read-only) |
@@ -235,7 +238,7 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long (GPS: 10 s more) the status is a warning. Changeable at run time |
 | `diagnostics_name` | `prefix`, or `iPhone` without one | Name in the `diagnostics` status. Changeable at run time |
 
-The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, connection (`usb`, or `wifi` and its port), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
+The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, connection (`usb`, or `wifi` and its port), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate · touch_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
 ### Several phones
 
@@ -248,11 +251,22 @@ iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"pre
 
 The viewer plugins expect the node to be called `<prefix>/sensor_stream`. Over USB only one phone can be used: the first one on a cable that usbmuxd lists. Example: srf-examples' `tests/iphone-slam`.
 
+### Touches
+
+The app cannot send touches, so a viewer (web, Qt) has the phone's screen to press, with the mouse or with several fingers. The node publishes what is pressed on `touch`, 50 times a second, also while nobody presses. It is a `std_msgs/String` with JSON:
+
+```json
+{"header": {"stamp": 12.5}, "width": 390, "height": 844, "points": [{"id": 0, "x": 120, "y": 300}]}
+```
+
+`x` and `y` lie in the area `width` × `height`, from the top left; `id` stays the same while the finger is down; `[]` = not touched. In C++: `iphone_srf::Touch::from_json` (`iphone_srf/touch.hpp`).
+Viewers send the same to `touch_input`, with `source` (any text that names the viewer) instead of the header, and repeat it every 0.1 s while pressed. The viewer that pressed first has the screen until it lets go; one that is silent for 0.5 s is taken as gone and its fingers are taken away.
+
 ### Switching topics on and off
 
 Each topic can be switched while the node runs, through its standard parameter service `<node>/set_parameters`. Data that is off is not decoded either. The connection stays, so data that is switched on again comes at once, and nothing is reported as a fault.
 
-- In a viewer: the buttons of the iPhone panel (web, Qt) or `1` to `5` and Enter on the iPhone screen (terminal) — see [Viewer plugins](#viewer-plugins).
+- In a viewer: the buttons of the iPhone panel (web, Qt) or `1` to `6` and Enter on the iPhone screen (terminal) — see [Viewer plugins](#viewer-plugins).
 - From code, on the same machine or another one:
 
 ```cpp
@@ -337,7 +351,7 @@ Only one phone was used. Not measured: the delay on the cable, how often GPS com
 
 Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. "no data" when nothing arrived for 3 s.
 
-- **Main tab** (web, Qt) — live graphs on one time axis (10, 30 or 60 s, with a pause button): acceleration, turning speed and orientation (x red, y green, z blue), messages per second of each kind of data, and the GPS error once there is a fix. Gaps in the data stay open. Point at a graph, or press ← →, to read the values at that moment. Above them the color picture, the depth (blue near, red far) and the phone's attitude; the box at each says whether this page receives it, without switching it off for others. Pictures are received only while the tab is to be seen. When there is nothing to draw, the tab says why and what to do.
+- **Main tab** (web, Qt) — live graphs on one time axis (10, 30 or 60 s, with a pause button): acceleration, turning speed and orientation (x red, y green, z blue), messages per second of each kind of data, and the GPS error once there is a fix. Gaps in the data stay open. Point at a graph, or press ← →, to read the values at that moment. Above them the color picture, the depth (blue near, red far) and the phone's attitude; the box at each says whether this page receives it, without switching it off for others. Pictures are received only while the tab is to be seen. Next to them the phone's screen can be pressed ([Touches](#touches)); it shows what is pressed in other viewers too. When there is nothing to draw, the tab says why and what to do.
 - **Right panel** (web, Qt) — status: level and message, rates, turning speed, acceleration, bad messages, sample age, clock offset, position. Then the settings: which topics to read (a list of those the robot has, or type one; kept for the next time) and an on/off switch for each kind of data (the node's `enable_*` parameters).
 - **Terminal** — one screen with the same status (without the position) and switches, no graphs.
 

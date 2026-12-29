@@ -16,6 +16,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/topic.hpp"
 #include "srf_engine/util/strings.hpp"
+#include "touch_area.hpp"
 
 namespace iphone_srf {
 
@@ -24,6 +25,7 @@ using sensor_stream::Data;
 namespace {
 constexpr double kGpsPause = 10.0;  // s that a fix may take longer than other data: about one comes in a second, and the first one takes a while
 constexpr double kOnlyHeartbeats = 5.0;  // s
+constexpr double kTouchPeriod = 0.02;    // s, as the IMU of a real phone
 constexpr double kSkipsTold = 10.0;      // s
 constexpr std::uint32_t kMaxFrame = 64U << 20;
 constexpr std::size_t kMaxOpen = 64;     // messages that are being put together at once (Wi-Fi)
@@ -87,6 +89,18 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
     });
     topics_[kind] = (prefix_.empty() ? "" : prefix_ + "/") + declare_parameter<std::string>(std::string(kNames[kind]) + "_topic", kTopics[kind], read_only()).value();
   }
+  touch_ = std::make_unique<TouchArea>();
+  touch_enabled_ = declare_parameter<bool>("enable_touch", false, nullptr, [this](const bool&) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    touch_->release();
+  });
+  touch_topic_ = (prefix_.empty() ? "" : prefix_ + "/") + declare_parameter<std::string>("touch_topic", "touch", read_only()).value();
+  subscribe<srf_engine::msgs::String>(touch_topic_ + "_input", [this](const srf_engine::msgs::String& message) {
+    if (!touch_enabled_.value()) return;
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (!touch_->press(message.data, now())) ++counts_.bad;
+  });
+  touch_timer_ = create_timer(kTouchPeriod, [this] { publish_touch(); });
   const double period = declare_parameter<double>("diagnostics_period", 1.0, positive, [this](const double& value) {
     diagnostics_timer_.cancel();
     diagnostics_timer_ = create_timer(value, [this] { publish_diagnostics(); });
@@ -234,6 +248,21 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
   }
 }
 
+void SensorStreamNode::publish_touch() {
+  if (!touch_enabled_.value()) return;
+  const double time = now();
+  srf_engine::Json json;
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    json = touch_->at(time).to_json();
+  }
+  auto header = srf_engine::Json::object();
+  header["stamp"] = time;
+  json["header"] = std::move(header);
+  publish(touch_topic_, srf_engine::msgs::String{json.dump()}, srf_engine::QOS_SENSOR_DATA);
+  ++touches_;
+}
+
 void SensorStreamNode::publish_diagnostics() {
   using srf_engine::strings::fixed;
   const double time = now();
@@ -265,6 +294,8 @@ void SensorStreamNode::publish_diagnostics() {
     const auto messages = static_cast<double>(counts.messages[kind] - reported_.messages[kind]);
     add(std::string(kNames[kind]) + "_rate", fixed(elapsed > 0.0 ? messages / elapsed : 0.0, 1));
   }
+  add("touch_rate", touch_enabled_.value() ? fixed(elapsed > 0.0 ? static_cast<double>(touches_) / elapsed : 0.0, 1) : "off");
+  touches_ = 0;
   add("bad_messages", std::to_string(counts.bad));
   add("delay", fixed(counts.delay));  // s
   if (!wifi_ && max_delay_.value() > 0.0) add("skips", std::to_string(counts.skips));

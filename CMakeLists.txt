@@ -30,6 +30,7 @@ add_library(iphone_srf STATIC
   src/clock_offset.cpp
   src/jpeg_shrink.cpp
   src/nodes/sensor_stream/sensor_stream_protocol.cpp
+  src/nodes/sensor_stream/touch_area.cpp
   src/nodes/rgbd/rgbd_node.cpp
   src/nodes/sensor_stream/sensor_stream_node.cpp)
 add_library(iphone_srf::iphone_srf ALIAS iphone_srf)
@@ -46,6 +47,7 @@ if(IPHONE_SRF_BUILD_TESTS)
     tests/rgbd/test_rgbd_node.cpp
     tests/sensor_stream/test_sensor_stream_protocol.cpp
     tests/sensor_stream/test_sensor_stream_node.cpp
+    tests/sensor_stream/test_touch.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(iphone_srf_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/sim/include)  # the fake phone
   target_link_libraries(iphone_srf_tests PRIVATE iphone_srf::iphone_srf)

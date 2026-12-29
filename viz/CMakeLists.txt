@@ -8,13 +8,13 @@
 if(TARGET srf_viz::core AND NOT TARGET iphone_srf_viz_core)
   add_library(iphone_srf_viz_core STATIC core/iphone_report.cpp)
   add_library(iphone_srf::viz_core ALIAS iphone_srf_viz_core)
-  target_include_directories(iphone_srf_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_include_directories(iphone_srf_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../include)  # iphone_srf/touch.hpp: 머리 파일뿐, 드라이버는 안 쓴다
   target_link_libraries(iphone_srf_viz_core PUBLIC srf_viz::core)
   target_compile_options(iphone_srf_viz_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 if(TARGET srf_viz::qt AND NOT TARGET iphone_srf_viz_qt)
-  add_library(iphone_srf_viz_qt STATIC qt/iphone_srf_qt_plugin.cpp qt/iphone_view.cpp)
+  add_library(iphone_srf_viz_qt STATIC qt/iphone_srf_qt_plugin.cpp qt/iphone_view.cpp qt/touch_pad.cpp)
   add_library(iphone_srf::viz_qt ALIAS iphone_srf_viz_qt)
   set_target_properties(iphone_srf_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(iphone_srf_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)

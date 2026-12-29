@@ -5,12 +5,13 @@ import { setLevel } from 'srf-viz/util';
 
 export type Status = SrfViz.Messages[10]['status'][number];
 
-export const STREAMS: [key: string, parameter: string, label: SrfViz.Said, line: { name: SrfViz.Said; color: string }][] = [  // [diagnostics key ("off" when switched off), parameter, label, line of the rate graph]
+export const STREAMS: [key: string, parameter: string, label: SrfViz.Said, line?: { name: SrfViz.Said; color: string }][] = [  // [diagnostics key ("off" when switched off), parameter, label, line of the rate graph]
   ['imu_rate', 'enable_imu', 'imu', { name: 'IMU', color: '#cdd6e4' }],
   ['color_rate', 'enable_color', t('iphone-srf.common.color'), { name: t('iphone-srf.common.color'), color: '#f0b35a' }],
   ['depth_rate', 'enable_depth', t('iphone-srf.common.depth'), { name: t('iphone-srf.common.depth'), color: '#b48cff' }],
   ['pointcloud_rate', 'enable_pointcloud', t('iphone-srf.common.point_cloud'), { name: t('iphone-srf.common.point_cloud'), color: '#2fa8b5' }],
   ['gps_rate', 'enable_gps', 'gps', { name: 'GPS', color: '#9ccc65' }],
+  ['touch_rate', 'enable_touch', t('iphone-srf.iphone.touch')],  // no line: always the same
 ];
 
 export interface Iphone extends HTMLElement {
@@ -86,7 +87,7 @@ export default (w: Window) => {
 
     setOpen(open: boolean) {
       this.open = open;
-      this.classList.toggle('folded', !open);
+      this.classList.toggle('folded', !open && !!this.heading);  // without a heading there would be no way back
       this.querySelector('.iphone-fold')?.setAttribute('aria-expanded', String(open));
     }
 

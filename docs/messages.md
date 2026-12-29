@@ -86,7 +86,7 @@ The boxes on the right are what the node publishes. In every table below field 1
 | 1 | stamp | varint | ns | |
 | 5 | data | bytes | | a JPEG; width and height are read from it |
 
-Published as srf's `Image` with the encoding `jpeg`. The frame is always `color_image`.
+Published as srf's `Image` with the encoding `jpeg`. The frame is always `color_image` (with a `prefix`, `<prefix>_color_image`).
 
 ### 3 — depth → `sensor_msgs/Image`
 

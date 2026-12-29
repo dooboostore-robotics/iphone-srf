@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QStatusBar>
 #include <QToolButton>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -38,6 +39,7 @@
 #include "srf_viz/qt/translator.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
+#include "touch_pad.hpp"
 
 namespace iphone_srf::viz {
 
@@ -89,6 +91,7 @@ struct IphoneView::State {
   std::optional<srf_engine::msgs::DiagnosticStatus> status;
   Clock::time_point at{};
   std::optional<srf_engine::msgs::Quaternion> orientation;
+  std::optional<Touch> touch;  // what the node says is pressed
   std::optional<srf_engine::msgs::NavSatFix> fix;
   Clock::time_point fix_at{};
   std::array<std::optional<srf_engine::msgs::Image>, 2> pictures;  // color and depth: the newest one not shown yet
@@ -97,7 +100,8 @@ struct IphoneView::State {
   State() {
     using srf_viz::core::axis_lines;
     std::vector<srf_viz::core::TimeChartLine> rates;
-    for (const auto& stream : kStreams) rates.push_back({stream.label, stream.color});
+    for (const auto& stream : kStreams)
+      if (stream.color != 0) rates.push_back({stream.label, stream.color});
     chart->add_cell({.title = srf_viz::i18n::tr_later("iphone-srf.common.acceleration"), .unit = "m/s²", .lines = axis_lines(), .min_range = 2.0});
     chart->add_cell({.title = srf_viz::i18n::tr_later("iphone-srf.common.turning"), .unit = "°/s", .lines = axis_lines(), .min_range = 10.0, .digits = 1});
     chart->add_cell({.title = srf_viz::i18n::tr_later("iphone-srf.iphone.orientation"), .unit = "°", .lines = axis_lines("roll", "pitch", "yaw"), .min_range = 10.0, .wrap = 360.0, .digits = 1});
@@ -112,12 +116,14 @@ struct IphoneView::State {
     std::lock_guard<std::mutex> lock(mutex);
     status.reset();
     orientation.reset();
+    touch.reset();
     fix.reset();
     chart->clear();
   }
   void on_status(double stamp, const srf_engine::msgs::DiagnosticStatus& next) {
     std::vector<double> rates;
     for (const auto& stream : kStreams) {
+      if (stream.color == 0) continue;
       const std::string rate = value(next, stream.rate, "off");
       rates.push_back(rate == "off" ? std::numeric_limits<double>::quiet_NaN() : std::atof(rate.c_str()));
     }
@@ -167,6 +173,15 @@ void IphoneView::listen() {
         }
       },
       srf_engine::QOS_DEFAULT);
+  touches_ = host_.model().node().subscribe<srf_engine::msgs::String>(
+      options_.topic("touch"),
+      [state = state_, model = &host_.model()](const srf_engine::msgs::String& message) {
+        if (!model->from_focus()) return;
+        const auto json = srf_engine::Json::parse(message.data);
+        const std::lock_guard<std::mutex> lock(state->mutex);
+        state->touch = json ? Touch::from_json(*json) : std::nullopt;
+      },
+      srf_engine::QOS_SENSOR_DATA);
   listen_imu(imu_picker_->topic().toStdString());
   listen_gps(gps_picker_->topic().toStdString());
   refresh_panel();
@@ -176,6 +191,7 @@ void IphoneView::stop() {
   diagnostics_.cancel();
   imu_.cancel();
   gps_.cancel();
+  touches_.cancel();
   for (auto& picture : pictures_) picture.subscription.cancel();
 }
 
@@ -309,7 +325,7 @@ QWidget* IphoneView::make_view(QWidget* parent) {
   tools->addWidget(make_arrow(bar));
   tools->addWidget(now_, 1);
   auto* row = new QWidget(view_);  // color, depth and how the phone is held
-  row->setFixedHeight(230);
+  row->setFixedHeight(250);
   auto* pictures = new QHBoxLayout(row);
   pictures->setContentsMargins(8, 8, 8, 8);
   for (auto& picture : pictures_) {
@@ -323,6 +339,18 @@ QWidget* IphoneView::make_view(QWidget* parent) {
   attitude_ = new srf_viz::qt::AttitudeView({0.5, 1.0, 0.07}, row);
   imu_box_ = add_pane(*pictures, "IMU", attitude_, 3);
   QObject::connect(imu_box_, &QCheckBox::toggled, view_, [this] { listen_imu(imu_picker_->topic().toStdString()); });
+  auto* touch = new QVBoxLayout;
+  touch->setSpacing(4);
+  touch->addWidget(srf_viz::qt::say(new QLabel(row), srf_viz::i18n::tr_later("iphone-srf.iphone.touch")));
+  touch_ = new TouchPad(
+      [this, source = QUuid::createUuid().toString(QUuid::Id128).toStdString()](const Touch& pressed) {  // source: one viewer at a time has the screen
+        auto json = pressed.to_json();
+        json["source"] = source;
+        host_.model().node().publish(options_.topic("touch_input"), srf_engine::msgs::String{json.dump()}, srf_engine::QOS_KEEP_ALL);
+      },
+      row);
+  touch->addWidget(touch_, 1);
+  pictures->addLayout(touch, 2);
   chart_ = new TimeChartView(state_->chart, view_);
   tools->addWidget(chart_->controls());
   column->addWidget(bar);
@@ -356,15 +384,19 @@ void IphoneView::refresh_view() {
   if (!view_->isVisible()) return;
   std::optional<srf_engine::msgs::Quaternion> orientation;
   decltype(state_->pictures) arrived;
+  std::optional<Touch> touch;
   {
     const std::lock_guard<std::mutex> lock(state_->mutex);
     orientation = state_->orientation;
+    touch = state_->touch;
     arrived.swap(state_->pictures);
   }
   QString notice = QString::fromStdString(trouble(status, options_.status_name(), options_.node()));
   if (status && notice.isEmpty() && !imu_box_->isChecked()) notice = QObject::tr("iphone-srf.iphone.imu_not_received");
   if (status && notice.isEmpty() && imu_picker_->available() == false)
     notice = QObject::tr("iphone-srf.iphone.nobody_publishes_now_choose_another").arg(imu_picker_->topic(), "iPhone");
+  const std::string touches = status ? value(*status, "touch_rate", "off") : "off";
+  touch_->show_touch(touches == "off" ? std::nullopt : touch ? touch : Touch{});
   chart_->set_notice(notice);
   attitude_->set(notice.isEmpty() ? orientation : std::nullopt);
   now_->setText(status ? QString::fromStdString(status->message).toHtmlEscaped() : QString());

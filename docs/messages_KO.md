@@ -86,7 +86,7 @@ classDiagram
 | 1 | 스탬프 | varint | ns | |
 | 5 | 데이터 | bytes | | JPEG. 가로와 세로는 거기서 읽는다 |
 
-srf 의 `Image` 로, 인코딩 `jpeg` 로 낸다. 프레임은 늘 `color_image` 다.
+srf 의 `Image` 로, 인코딩 `jpeg` 로 낸다. 프레임은 늘 `color_image` 다 (`prefix` 가 있으면 `<prefix>_color_image`).
 
 ### 3 — 깊이 → `sensor_msgs/Image`
 

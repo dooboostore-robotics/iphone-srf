@@ -29,10 +29,13 @@ class VizHost;
 
 namespace iphone_srf::viz {
 
+class TouchPad;
+
 // One phone (SensorStreamNode) in the Qt viewer: it reads what the node publishes under its prefix.
 //   make_view: its part of the main tab — graphs of the IMU (acceleration, turning speed, orientation), of the GPS error (once there is a fix) and of how often
 //     each kind of data arrives, the phone's attitude, and its color and depth picture (received only while the tab is to be seen and the switch is on).
 //     The arrow at its name folds the phone here and in the dock; a folded phone receives neither pictures nor its IMU.
+//     Beside them the phone's screen, to be pressed here (touch_pad.hpp).
 //     A box above each says whether this window receives it; off = unsubscribed, the phone goes on sending to others.
 //   make_panel: its part of the dock — the diagnostics status (level, message, rates, turning speed, acceleration, bad messages, sample age, clock offset,
 //     position), the topics to read and one on/off button per kind of data (the node's enable_* parameters).
@@ -76,6 +79,7 @@ class IphoneView {
   srf_engine::Subscription<srf_engine::msgs::DiagnosticArray> diagnostics_;
   srf_engine::Subscription<srf_engine::msgs::Imu> imu_;
   srf_engine::Subscription<srf_engine::msgs::NavSatFix> gps_;
+  srf_engine::Subscription<srf_engine::msgs::String> touches_;
   srf_viz::qt::TopicPicker* imu_picker_ = nullptr;
   srf_viz::qt::TopicPicker* gps_picker_ = nullptr;
   std::string focus_;  // the robot shown
@@ -84,8 +88,8 @@ class IphoneView {
   std::vector<QWidget*> foldable_;      // all below the names
   QWidget* panel_ = nullptr;
   QLabel* status_ = nullptr;
-  std::array<QLabel*, 5> rates_{};         // core/iphone_report.hpp kStreams
-  std::array<QPushButton*, 5> buttons_{};  // the same
+  std::array<QLabel*, 6> rates_{};         // core/iphone_report.hpp kStreams
+  std::array<QPushButton*, 6> buttons_{};  // the same
   QLabel* turning_ = nullptr;
   QLabel* acceleration_ = nullptr;
   QLabel* bad_ = nullptr;
@@ -97,6 +101,7 @@ class IphoneView {
   srf_viz::qt::TimeChartView* chart_ = nullptr;
   srf_viz::qt::AttitudeView* attitude_ = nullptr;
   QCheckBox* imu_box_ = nullptr;
+  TouchPad* touch_ = nullptr;
   std::array<Picture, 2> pictures_{{{"color_rate", 0}, {"depth_rate", 1}}};
 };
 

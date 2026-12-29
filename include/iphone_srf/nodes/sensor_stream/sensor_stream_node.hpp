@@ -19,12 +19,18 @@
 
 namespace iphone_srf {
 
+class TouchArea;
+
 // An iPhone that runs the SensorStream app, on USB or over Wi-Fi, as a sensor of the robot (or of a hand-held camera).
 // Publishes what is enabled — imu/data (Imu), color_image/compressed (Image "jpeg"), depth_image (Image "16UC1"),
 // pointcloud (PointCloud2), gps/fix (NavSatFix) — and its health on `diagnostics` (state, waiting, reconnects, connected, <data>_rate, bad_messages, sample_age,
 // clock_offset, angular_speed, acceleration). Publishes no TF: the pose comes from whoever fuses the IMU (srf-localization's EkfNode).
 //
+// A viewer can press the phone's screen (the app itself sends no touches): what it sends on touch_input is published on `touch`, 50 times a second,
+// also while nobody presses — iphone_srf/touch.hpp
+//
 // Parameters:
+//   enable_touch false: publish `touch`; works without a phone too
 //   enable_imu true, enable_color false, enable_depth false, enable_pointcloud false, enable_gps false (tells where you are) —
 //   switch at run time through <node>/set_parameters; the connection stays
 // Read-only:
@@ -32,6 +38,7 @@ namespace iphone_srf {
 //     name on `diagnostics`. The viewer plugins are given the same prefix and expect the node to be called <prefix>/sensor_stream
 //   imu_topic "imu/data", color_topic "color_image/compressed", depth_topic "depth_image", pointcloud_topic "pointcloud",
 //   gps_topic "gps/fix"
+//   touch_topic "touch" (the viewers send to <touch_topic>_input)
 //   imu_frame "imu_link"
 //   connection "usb": usbmuxd_socket "/var/run/usbmuxd", port 2345 (the app's, on the phone)
 //              "wifi": wifi_port 5678 (on this computer: the app is given its address). Not encrypted, and whoever is on the network can connect
@@ -57,6 +64,7 @@ class SensorStreamNode final : public srf_engine::Node {
   [[nodiscard]] const char* read_wifi(std::span<const std::uint8_t>& message);
   void on_message(const std::uint8_t* data, std::size_t size);  // the port's thread
   void publish_diagnostics();
+  void publish_touch();
 
   std::array<srf_engine::Parameter<bool>, kKinds> enabled_;  // off = not decoded either
   std::array<std::string, kKinds> topics_;
@@ -97,7 +105,11 @@ class SensorStreamNode final : public srf_engine::Node {
   srf_engine::Parameter<double> max_delay_;
   srf_engine::Parameter<double> data_timeout_;
   srf_engine::Parameter<std::string> diagnostics_name_;
-  srf_engine::Timer diagnostics_timer_;
+  std::unique_ptr<TouchArea> touch_;  // (mutex_)
+  srf_engine::Parameter<bool> touch_enabled_;
+  std::string touch_topic_;
+  std::uint64_t touches_ = 0;  // (timer) published since the last report
+  srf_engine::Timer diagnostics_timer_, touch_timer_;
   std::unique_ptr<PhonePort> port_;
 };
 

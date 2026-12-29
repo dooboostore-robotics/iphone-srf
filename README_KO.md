@@ -94,6 +94,7 @@ flowchart LR
 | 깊이 | `depth_image` | `Image`, encoding `16UC1`, 256×192 | 폰이 보낸 이름 | 30 Hz 까지 | 뒤쪽 카메라: 라이다가 있는 아이폰만 (iPhone 12 Pro 부터의 Pro 기종) | `enable_depth` |
 | 점구름 | `pointcloud` | `PointCloud2` | 폰이 보낸 이름 | 적혀 있지 않음 | 적혀 있지 않음 | `enable_pointcloud` |
 | GPS | `gps/fix` | `NavSatFix` | 폰이 보낸 이름 | 적혀 있지 않음 | 모두 | `enable_gps` (기본으로 꺼짐: 어디 있는지 드러난다) |
+| [터치](#터치) | `touch` | `String`, JSON | | 50 Hz | 모두, 없어도 됨: 뷰어에서 누른다 | `enable_touch` |
 
 토픽 이름은 앱의 ROS 2 드라이버와 같고, 빠르기와 깊이 크기는 앱의 스토어 설명에 있는 것이다. 모두 같이 켜도 된다: 컬러 · 깊이를 30 Hz 로 받아도 IMU 는 제 빠르기로 온다 (가짜로 시험함, 진짜 케이블은 더 느리다). 안 쓰는 것은 앱에서도 꺼 두는 것이 좋다. 케이블 시간만 차지한다.
 
@@ -222,8 +223,10 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 |---|---|---|
 | `enable_imu` | `true` | IMU 를 낸다. 실행 중 변경 가능 |
 | `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | 컬러 카메라 / 깊이 / 점구름 / 위치를 낸다. 실행 중 변경 가능 |
+| `enable_touch` | `false` | 뷰어에서 누른 것을 `touch` 로 낸다 — [터치](#터치) 참고. 폰이 없어도 된다. 실행 중 변경 가능 |
 | `prefix` | 없음 | 모든 토픽 앞에 (`iphone_left` → `iphone_left/imu/data`), 그리고 `_` 를 붙여 모든 프레임 앞에 (`iphone_left_imu_link`) 붙는다: 폰마다 노드 하나 — [폰 여러 대](#폰-여러-대) 참고 (읽기 전용) |
 | `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | [토픽](#토픽) 표 | 토픽 이름 (읽기 전용) |
+| `touch_topic` | `touch` | 뷰어는 `<touch_topic>_input` 으로 보낸다 (읽기 전용) |
 | `imu_frame` | `imu_link` | IMU 의 프레임 (읽기 전용) |
 | `port` | `2345` | 앱의 USB 포트 (읽기 전용) |
 | `usbmuxd_socket` | `/var/run/usbmuxd` | usbmuxd 가 듣는 곳, Linux 와 macOS 가 같다 (읽기 전용) |
@@ -235,7 +238,7 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 (GPS 는 10초 더) 데이터가 없으면 상태가 경고다. 실행 중 변경 가능 |
 | `diagnostics_name` | `prefix`, 없으면 `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 
-노드는 자기 상태를 1초마다 `diagnostics` 로 낸다: state, waiting, reconnects, connected, connection (`usb`, 또는 `wifi` 와 포트), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
+노드는 자기 상태를 1초마다 `diagnostics` 로 낸다: state, waiting, reconnects, connected, connection (`usb`, 또는 `wifi` 와 포트), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate · touch_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
 
 ### 폰 여러 대
 
@@ -248,11 +251,22 @@ iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"pre
 
 뷰어 플러그인은 노드 이름이 `<prefix>/sensor_stream` 이라고 본다. USB 로는 한 대만 쓸 수 있다: usbmuxd 가 첫째로 알려 주는 폰이다. 예: srf-examples 의 `tests/iphone-slam`.
 
+### 터치
+
+앱은 터치를 보내지 못한다. 그래서 뷰어 (웹, Qt) 에 누를 수 있는 폰 화면이 있다: 마우스나 여러 손가락으로 누른다. 노드는 눌린 것을 `touch` 로 1초에 50번 내고, 아무도 안 눌러도 계속 낸다. JSON 이 든 `std_msgs/String` 이다:
+
+```json
+{"header": {"stamp": 12.5}, "width": 390, "height": 844, "points": [{"id": 0, "x": 120, "y": 300}]}
+```
+
+`x` · `y` 는 `width` × `height` 영역 안의 자리 (왼쪽 위가 0), `id` 는 손가락을 댄 동안 그대로, `[]` 는 안 눌림이다. C++ 에서는 `iphone_srf::Touch::from_json` (`iphone_srf/touch.hpp`).
+뷰어는 같은 것을 header 대신 `source` (어느 뷰어인지 알리는 아무 글) 를 넣어 `touch_input` 으로 보내고, 누르는 동안 0.1초마다 되풀이한다. 먼저 누른 뷰어가 뗄 때까지 화면을 갖는다. 0.5초 동안 말이 없으면 사라진 것으로 보고 손가락을 뗀다.
+
 ### 토픽 켜고 끄기
 
 토픽 하나하나를 노드가 도는 동안 표준 파라미터 서비스 `<node>/set_parameters` 로 켜고 끌 수 있다. 끈 데이터는 해석도 하지 않는다. 연결은 그대로라 다시 켜면 바로 나오고, 끈 것을 고장으로 알리지 않는다.
 
-- 뷰어에서: iPhone 패널의 버튼 (웹, Qt) 이나 iPhone 화면의 `1` ~ `5` 와 Enter (터미널) — [뷰어 플러그인](#뷰어-플러그인) 참고.
+- 뷰어에서: iPhone 패널의 버튼 (웹, Qt) 이나 iPhone 화면의 `1` ~ `6` 와 Enter (터미널) — [뷰어 플러그인](#뷰어-플러그인) 참고.
 - 코드에서 (같은 머신이든 다른 머신이든):
 
 ```cpp
@@ -337,7 +351,7 @@ IMU 의 가속도 말고는 값을 온 그대로 넘긴다. 오른쪽 칸은 자
 
 [srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어용 선택 플러그인이다. 토픽과 파라미터 서비스만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작한다. 3초 동안 아무것도 오지 않으면 "no data" 로 표시한다.
 
-- **메인 탭** (웹, Qt) — 시간 축 하나를 같이 쓰는 실시간 그래프다 (10 · 30 · 60 초, 멈춤 단추): 가속도, 도는 빠르기, 방향 (x 빨강, y 초록, z 파랑), 데이터마다 초당 횟수, 그리고 위치가 잡히면 GPS 오차. 데이터가 빈 곳은 잇지 않고 비워 둔다. 그래프에 마우스를 대거나 ← → 를 누르면 그때의 값을 읽는다. 위에는 색 영상, 깊이 (가까우면 파랑, 멀면 빨강), 폰의 지금 자세가 나온다. 저마다 붙은 네모 칸은 이 화면이 그것을 받을지를 정하고, 다른 화면의 것은 끄지 않는다. 영상은 탭이 보이는 동안만 받는다. 그릴 것이 없으면 왜 없는지와 할 일을 알려 준다.
+- **메인 탭** (웹, Qt) — 시간 축 하나를 같이 쓰는 실시간 그래프다 (10 · 30 · 60 초, 멈춤 단추): 가속도, 도는 빠르기, 방향 (x 빨강, y 초록, z 파랑), 데이터마다 초당 횟수, 그리고 위치가 잡히면 GPS 오차. 데이터가 빈 곳은 잇지 않고 비워 둔다. 그래프에 마우스를 대거나 ← → 를 누르면 그때의 값을 읽는다. 위에는 색 영상, 깊이 (가까우면 파랑, 멀면 빨강), 폰의 지금 자세가 나온다. 저마다 붙은 네모 칸은 이 화면이 그것을 받을지를 정하고, 다른 화면의 것은 끄지 않는다. 영상은 탭이 보이는 동안만 받는다. 그 옆에는 누를 수 있는 폰 화면이 있고 ([터치](#터치)), 다른 뷰어에서 누른 것도 보인다. 그릴 것이 없으면 왜 없는지와 할 일을 알려 준다.
 - **오른쪽 패널** (웹, Qt) — 상태: 레벨과 메시지, 초당 횟수, 도는 빠르기, 가속도, 깨진 메시지 수, 값의 나이, 시계 차이, 위치. 그 아래 설정: 읽을 토픽 (로봇이 내는 것 가운데 고르거나 직접 적는다. 다음에도 남는다) 과 데이터마다 켜고 끄는 스위치 (노드의 `enable_*` 파라미터).
 - **터미널** — 같은 상태 (위치는 빼고) 와 스위치가 있는 화면 하나. 그래프는 없다.
 

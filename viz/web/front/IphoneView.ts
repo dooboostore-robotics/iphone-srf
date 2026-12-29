@@ -2,6 +2,7 @@
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { LEVELS, STREAMS, type Status } from './Iphone.ts';
+import type { TouchPad } from './TouchPad.ts';
 
 export type PictureName = 'color' | 'depth';
 export type Stream = PictureName | 'imu';
@@ -17,6 +18,7 @@ export interface IphoneView extends HTMLElement {
   /** what is received on this page. The boxes change it, then changed() is called */
   streams: Record<Stream, boolean>;
   changed(): void;
+  touch: TouchPad;
   chart: HTMLElementTagNameMap['srf-time-chart'];
   attitude: HTMLElementTagNameMap['srf-attitude'];
   canvas(name: PictureName): HTMLCanvasElement;
@@ -39,6 +41,7 @@ export default (w: Window) => {
     changed!: IphoneView['changed'];
     chart!: IphoneView['chart'];
     attitude!: IphoneView['attitude'];
+    touch!: IphoneView['touch'];
     private canvases = { color: w.document.createElement('canvas'), depth: w.document.createElement('canvas') };
 
     @onConnectedBody
@@ -49,8 +52,8 @@ export default (w: Window) => {
         <style>
           .iphone-sets { position:absolute; inset:0; overflow:auto; background:#0b0f15; display:flex; flex-wrap:wrap; gap:8px; padding:8px; }
           .iphone-sets:has(.folded) { align-content:flex-start; }
-          .iphone-sets:has(.folded) > :not(.folded) { min-height:max(640px, calc(100% - 52px)); }
-          srf-iphone-view { flex:1 1 370px; display:flex; flex-direction:column; min-width:0; min-height:640px; background:#0b0f15; border:1px solid #263041; border-radius:6px; overflow:hidden; }
+          .iphone-sets:has(.folded) > :not(.folded) { min-height:max(700px, calc(100% - 52px)); }
+          srf-iphone-view { flex:1 1 370px; display:flex; flex-direction:column; min-width:0; min-height:700px; container-type:inline-size; background:#0b0f15; border:1px solid #263041; border-radius:6px; overflow:hidden; }
           srf-iphone-view.folded { flex:0 0 100%; order:1; min-height:0; }
           srf-iphone-view.folded > :not(.iphone-head) { display:none; }
           srf-iphone-view.folded .tc-controls { display:none; }
@@ -61,18 +64,33 @@ export default (w: Window) => {
           .iphone-fold[aria-expanded="false"]::before { transform:translateX(-2px) rotate(-45deg); }
           .iphone-head .stat { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
           .iphone-head .rates { flex:1 1 auto; text-align:right; font-variant-numeric:tabular-nums; }
-          .iphone-pictures { flex:none; display:grid; grid-template-columns:1fr 1fr minmax(100px,.6fr); gap:8px; padding:8px; }
+          .iphone-pictures { flex:none; display:grid; grid-template-columns:1fr 1fr auto; gap:8px; padding:8px; }
+          .iphone-pictures [data-pane=imu] { grid-column:span 2; }
+          .iphone-pictures .touch-pane { grid-area:1 / 3 / span 2; }
+          .iphone-pictures figcaption { flex:none; padding:4px 8px; border-bottom:1px solid #263041; color:#e8eef8; font-size:12px; font-weight:600; line-height:20px; }
+          .iphone-pictures .touch { flex:none; height:286px; padding:6px; box-sizing:border-box; }
+          @container (min-width:700px) {
+            .iphone-pictures { grid-template-columns:1fr 1fr minmax(100px,.6fr) auto; }
+            .iphone-pictures [data-pane=imu] { grid-column:auto; }
+            .iphone-pictures .touch-pane { grid-area:1 / 4; }
+            .iphone-pictures .touch { height:250px; }
+          }
           .iphone-pictures figure { margin:0; min-width:0; min-height:0; display:flex; flex-direction:column; background:#121821; border:1px solid #263041; border-radius:6px; overflow:hidden; }
           .iphone-pictures label { flex:none; display:flex; align-items:center; gap:6px; padding:4px 8px; border-bottom:1px solid #263041; color:#e8eef8; font-size:12px; font-weight:600; white-space:nowrap; }
           .iphone-pictures figure > div { flex:1 1 auto; min-height:120px; position:relative; background:#000; }
           .iphone-pictures :is(.color, .depth) { aspect-ratio:4/3; max-height:280px; }
-          .iphone-pictures .imu { background:#0b0f15; }
+          .iphone-pictures :is(.imu, .touch) { background:#0b0f15; }
+          .iphone-pictures .touch > * { height:100%; }
+          @media (max-width:600px) {
+            .iphone-pictures .touch-pane { grid-area:3 / 1 / auto / span 2; }
+            .iphone-pictures .touch { height:370px; }
+          }
           .iphone-pictures :is(.color, .depth) canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
           .iphone-pictures .none { position:absolute; inset:0; display:grid; place-items:center; color:#667286; }
           .iphone-pictures figure:not(.there) :is(.color, .depth) canvas, .iphone-pictures .there .none { display:none; }
         </style>
         <div class="iphone-head"><button type="button" class="iphone-fold"></button><span class="stat state"></span><span class="stat rates"></span></div>
-        <div class="iphone-pictures">${pane('color', t('iphone-srf.common.color'), none)}${pane('depth', t('iphone-srf.common.depth'), none)}${pane('imu', 'IMU', '')}</div>
+        <div class="iphone-pictures">${pane('color', t('iphone-srf.common.color'), none)}${pane('depth', t('iphone-srf.common.depth'), none)}${pane('imu', 'IMU', '')}<figure class="touch-pane"><figcaption>${t('iphone-srf.iphone.touch')}</figcaption><div class="touch"></div></figure></div>
       `;
     }
 
@@ -88,6 +106,7 @@ export default (w: Window) => {
         say(tick.parentElement!, t('iphone-srf.iphone.receive_on_this_page'), 'title');
         this.pane(name).querySelector(`.${name}`)!.append(name === 'imu' ? this.attitude : this.canvases[name]);
       }
+      this.querySelector('.touch')!.append(this.touch);
       this.append(this.chart);
       this.setOpen(this.open);
     }
@@ -106,8 +125,8 @@ export default (w: Window) => {
       const state = this.querySelector<HTMLElement>('.state')!, get = (key: string) => status?.values?.find((entry) => entry.key === key)?.value ?? '-';
       state.className = `stat state ${status ? LEVELS[Math.min(status.level, 2)] : 'warn'}`;
       say(state, status ? status.message || '-' : t('iphone-srf.iphone.no_data_2', this.label));
-      const rates = STREAMS.filter(([key]) => !['off', '-'].includes(get(key)));
-      say(this.querySelector<HTMLElement>('.rates')!, status ? t((tr) => [get('connection'), ...rates.map(([key, , , { name }]) => `${tr(name)} ${Math.round(Number(get(key)))}`)].join(' · ') + (rates.length ? ' Hz' : '')) : '');
+      const rates = STREAMS.filter(([key, , , line]) => line && !['off', '-'].includes(get(key)));
+      say(this.querySelector<HTMLElement>('.rates')!, status ? t((tr) => [get('connection'), ...rates.map(([key, , , line]) => `${tr(line!.name)} ${Math.round(Number(get(key)))}`)].join(' · ') + (rates.length ? ' Hz' : '')) : '');
     }
 
     private pane(name: Stream) { return this.querySelector<HTMLElement>(`[data-pane=${name}]`)!; }

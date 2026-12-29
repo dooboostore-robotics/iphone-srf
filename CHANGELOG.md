@@ -11,6 +11,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Added
 
+- Touches: `enable_touch` publishes what is pressed on the phone's screen in a viewer (web, Qt; mouse or several fingers) on `touch`, as JSON with the size of the area.
 - Several phones: `prefix` of `SensorStreamNode` (topics, frames, status name) and a list of prefixes for the viewer plugins. The iPhone tab shows the phones side by side; an arrow folds a phone, a box stops receiving its color, depth or IMU on this page.
 - The iPhone tab shows the depth.
 - `diagnostics` has `connection` (`usb`, or `wifi` and its port).
