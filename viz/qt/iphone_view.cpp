@@ -15,7 +15,6 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +33,7 @@
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/attitude_view.hpp"
 #include "srf_viz/qt/background.hpp"
+#include "srf_viz/qt/picture.hpp"
 #include "srf_viz/qt/time_chart.hpp"
 #include "srf_viz/qt/topic_picker.hpp"
 #include "srf_viz/qt/translator.hpp"
@@ -60,25 +60,6 @@ QLabel* add_row(QGridLayout& grid, QWidget* panel, const char* label) {
   value->setWordWrap(true);
   grid.addWidget(value, row, 1);
   return value;
-}
-
-// jpeg as it is; 16UC1 in mm: 0.2 m blue → 3.0 m red, not measured = black (the same colors as drawDepth of the web viewer)
-QImage picture_of(const srf_engine::msgs::Image& image) {
-  if (image.encoding == "jpeg") return QImage::fromData(image.data.data(), static_cast<int>(image.data.size()), "JPEG");
-  const std::size_t width = image.width, height = image.height;
-  if (image.encoding != "16UC1" || image.data.size() < width * height * 2) return {};
-  QImage out(static_cast<int>(width), static_cast<int>(height), QImage::Format_RGB888);
-  for (std::size_t y = 0; y < height; ++y) {
-    auto* line = out.scanLine(static_cast<int>(y));
-    for (std::size_t x = 0; x < width; ++x) {
-      const std::size_t at = (y * width + x) * 2;
-      const int mm = image.data[at] | image.data[at + 1] << 8;
-      const double t = std::clamp((mm / 1000.0 - 0.2) / 2.8, 0.0, 1.0);
-      for (int channel = 0; channel < 3; ++channel)
-        line[x * 3 + static_cast<std::size_t>(channel)] = mm == 0 ? 0 : static_cast<uchar>(std::lround(std::clamp(1.5 - std::abs(4.0 * t - (3 - channel)), 0.0, 1.0) * 255.0));
-    }
-  }
-  return out;
 }
 
 const char* level_color(int level) { return level <= 0 ? "#54d18c" : level == 1 ? "#ffb36b" : "#ff6b6b"; }
@@ -402,7 +383,7 @@ void IphoneView::refresh_view() {
   now_->setText(status ? QString::fromStdString(status->message).toHtmlEscaped() : QString());
   for (const auto& picture : pictures_) {
     if (!picture.receiving || !arrived[picture.slot]) continue;
-    if (const QImage image = picture_of(*arrived[picture.slot]); !image.isNull())
+    if (const QImage image = srf_viz::qt::picture_of(*arrived[picture.slot]); !image.isNull())
       picture.label->setPixmap(QPixmap::fromImage(image).scaled(picture.label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
   }
 }
