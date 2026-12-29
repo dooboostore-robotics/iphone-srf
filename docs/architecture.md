@@ -25,7 +25,7 @@ flowchart LR
 | parser | `nodes/sensor_stream/sensor_stream_protocol.*` | Pure functions; every size is checked |
 | USB | `usb_port.*` | Any app: asks usbmuxd for the phone, opens the app's port, tries again a second after the connection ended |
 | clock | `clock_offset.*` | Any app: phone time → local time |
-| simulated phone | `sim/` | Speaks the same bytes through a fake usbmuxd |
+| simulated phone | `simulator/` | Speaks the same bytes through a fake usbmuxd |
 | viewers | `viz/` | Web, Qt and terminal plugins; only topics and the parameter service |
 
 ## Threads

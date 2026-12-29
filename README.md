@@ -158,7 +158,7 @@ You should see `100% tests passed, 0 tests failed out of 1` (`iphone_srf_tests`:
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-This runs `SensorStreamNode` against a stand-in usbmuxd ([sim/include/iphone_srf/sim/fake_usbmuxd.hpp](sim/include/iphone_srf/sim/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, comes back after an unplug, and says what to do when the app is not listening or sends nothing. You should see eight `[ OK ] sensor_stream_node_…` lines and `all tests passed (8 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+This runs `SensorStreamNode` against a stand-in usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, comes back after an unplug, and says what to do when the app is not listening or sends nothing. You should see eight `[ OK ] sensor_stream_node_…` lines and `all tests passed (8 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
 
 ### 7. Use it in your project
 
@@ -374,20 +374,20 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 
 ## Simulator
 
-`sim/` has a phone for [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator): `iphone_srf::sim::SimulatedSensorStream`. It is fixed to a robot of the simulation and sends its IMU the way the app does (protobuf through a fake usbmuxd), so the real `SensorStreamNode` connects to it: protocol, clock mapping, reconnects and switches are the real ones. It sends the IMU, and a GPS fix each second.
+`simulator/` has a phone for [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator): `iphone_srf::simulator::SimulatedSensorStream`. It is fixed to a robot of the simulation and sends its IMU the way the app does (protobuf through a fake usbmuxd), so the real `SensorStreamNode` connects to it: protocol, clock mapping, reconnects and switches are the real ones. It sends the IMU, and a GPS fix each second.
 
 ```cmake
-add_subdirectory(<path>/iphone-srf/sim ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_sim)  # after srf-simulator
-target_link_libraries(my_simulator PRIVATE iphone_srf::sim)
+add_subdirectory(<path>/iphone-srf/simulator ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_simulator)  # after srf-simulator
+target_link_libraries(my_simulator PRIVATE iphone_srf::simulator)
 ```
 
 ```cpp
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
-#include "iphone_srf/sim/simulated_sensor_stream.hpp"
+#include "iphone_srf/simulator/simulated_sensor_stream.hpp"
 
-iphone_srf::sim::SimulatedSensorStreamOptions options;
+iphone_srf::simulator::SimulatedSensorStreamOptions options;
 options.phone.rpy = {1.5708, 0.0, 1.5708};      // how it is mounted, seen from the robot's base (rad)
-iphone_srf::sim::SimulatedSensorStream phone(options);  // must outlive the simulator
+iphone_srf::simulator::SimulatedSensorStream phone(options);  // must outlive the simulator
 simulator.add_plugin(phone);                    // or phone.attach(...) a CameraMount
 iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", phone.usbmuxd_socket()}});
 ```
@@ -405,7 +405,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | Orientation | true tilt, heading from an arbitrary start | assumed |
 | GPS | the robot's true position around `options.gps_origin` (45° N 10° E, 100 m; x is east), with an error that wanders within about a minute: σ 3 m across, 6 m up | assumed: open sky |
 
-All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time (measured then, 2026-12-22); at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `sim/` is built only where srf-simulator has that header.
+All of these are options (`options.phone`: srf-simulator's `sensors/phone_imu.hpp`); `noisy = false` switches the noise off. The same seed gives the same values. The stamps of `imu/data` were a constant 10 ms late from 0.3 to 5 times real time (measured then, 2026-12-22); at 20 times, a hiccup of the computer of 50 ms is a whole second for the node and can throw single stamps off. `simulator/` is built only where srf-simulator has that header.
 
 ## Adding another app
 
@@ -418,7 +418,7 @@ include/iphone_srf/  usb_port.hpp  clock_offset.hpp       any app
                      nodes/sensor_stream/                 one folder per app: sensor_stream_node.hpp  sensor_stream_protocol.hpp
 src/                 the same
 tests/               test_usb_port.cpp  sensor_stream/
-sim/                 simulated phone for srf-simulator, and the fake (fake_usbmuxd.hpp) the tests use — see "Simulator"
+simulator/                 simulated phone for srf-simulator, and the fake (fake_usbmuxd.hpp) the tests use — see "Simulator"
 viz/                 viewer plugins: core/ qt/ tui/ web/ — see "Viewer plugins"
 ```
 

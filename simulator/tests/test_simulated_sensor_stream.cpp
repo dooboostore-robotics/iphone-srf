@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
-#include "iphone_srf/sim/simulated_sensor_stream.hpp"
+#include "iphone_srf/simulator/simulated_sensor_stream.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_engine/time/time.hpp"
@@ -35,7 +35,7 @@ class Mount final : public srf_simulator::mounts::CameraMount {
 };
 
 struct Rig {
-  explicit Rig(iphone_srf::sim::SimulatedSensorStreamOptions options) : phone(options) {
+  explicit Rig(iphone_srf::simulator::SimulatedSensorStreamOptions options) : phone(options) {
     srf_engine::Context::Options context_options;
     context_options.time_source = clock;
     context = std::make_unique<srf_engine::Context>(context_options);
@@ -68,7 +68,7 @@ struct Rig {
   std::shared_ptr<srf_engine::SimulatedTimeSource> clock = std::make_shared<srf_engine::SimulatedTimeSource>();
   std::unique_ptr<srf_engine::Context> context;
   Mount mount;
-  iphone_srf::sim::SimulatedSensorStream phone;
+  iphone_srf::simulator::SimulatedSensorStream phone;
   std::mutex mutex;
   std::vector<msgs::Imu> seen;  // (mutex)
   srf_engine::Subscription<msgs::Imu> subscription;
@@ -86,7 +86,7 @@ std::vector<double> late(const std::vector<msgs::Imu>& messages) {
 }  // namespace
 
 SRF_TEST(simulated_sensor_stream_keeps_the_time_at_every_simulation_speed) {
-  iphone_srf::sim::SimulatedSensorStreamOptions options;
+  iphone_srf::simulator::SimulatedSensorStreamOptions options;
   options.phone.noisy = false;
   options.phone.clock_ppm = 50.0;
   for (const double speed : {0.3, 1.0, 5.0, 20.0}) {
@@ -106,7 +106,7 @@ SRF_TEST(simulated_sensor_stream_keeps_the_time_at_every_simulation_speed) {
 }
 
 SRF_TEST(simulated_sensor_stream_serves_a_node_that_starts_later) {
-  iphone_srf::sim::SimulatedSensorStreamOptions options;
+  iphone_srf::simulator::SimulatedSensorStreamOptions options;
   options.phone.noisy = false;
   Rig rig(options);
   rig.run(0.0, 5.0, 5.0);
@@ -122,7 +122,7 @@ SRF_TEST(simulated_sensor_stream_serves_a_node_that_starts_later) {
 }
 
 SRF_TEST(simulated_sensor_stream_sends_what_the_app_sends) {
-  iphone_srf::sim::SimulatedSensorStreamOptions options;
+  iphone_srf::simulator::SimulatedSensorStreamOptions options;
   options.phone.rpy = {0.5 * M_PI, 0.0, 0.0};  // the screen looks to the robot's right, its top points up
   Rig rig(options);
   std::vector<msgs::Imu> truths;
@@ -141,7 +141,7 @@ SRF_TEST(simulated_sensor_stream_sends_what_the_app_sends) {
 }
 
 SRF_TEST(simulated_sensor_stream_sends_fixes_where_the_robot_is) {
-  iphone_srf::sim::SimulatedSensorStreamOptions options;
+  iphone_srf::simulator::SimulatedSensorStreamOptions options;
   options.phone.noisy = false;
   Rig rig(options);
   rig.mount.x = 111.32;  // m east = 0.001° at the equator

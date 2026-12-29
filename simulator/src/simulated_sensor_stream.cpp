@@ -1,4 +1,4 @@
-#include "iphone_srf/sim/simulated_sensor_stream.hpp"
+#include "iphone_srf/simulator/simulated_sensor_stream.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -6,11 +6,11 @@
 #include <random>
 #include <utility>
 
-#include "iphone_srf/sim/sensor_stream_messages.hpp"
+#include "iphone_srf/simulator/sensor_stream_messages.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_simulator/runner.hpp"
 
-namespace iphone_srf::sim {
+namespace iphone_srf::simulator {
 
 namespace msgs = srf_engine::msgs;
 
@@ -26,7 +26,7 @@ SimulatedSensorStream::SimulatedSensorStream(SimulatedSensorStreamOptions option
 
 void SimulatedSensorStream::initialize(srf_simulator::SimHost& host, srf_simulator::RobotSlot& robot) {
   attach(robot.mount<srf_simulator::mounts::CameraMount>());
-  if (mount_ == nullptr) std::fprintf(stderr, "[iphone_srf::sim] the robot has no CameraMount - the phone sends nothing\n");
+  if (mount_ == nullptr) std::fprintf(stderr, "[iphone_srf::simulator] the robot has no CameraMount - the phone sends nothing\n");
   host.runner().add_listener([this](srf_simulator::World& world) { step(world.time()); });
 }
 
@@ -95,4 +95,4 @@ void SimulatedSensorStream::talk(const FakeUsbmuxd::Connection& connection) {
   connected_ = false;
 }
 
-}  // namespace iphone_srf::sim
+}  // namespace iphone_srf::simulator

@@ -18,6 +18,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Changed
 
+- **Breaking**: the folder `sim/` is `simulator/` (`iphone_srf/simulator/`, target `iphone_srf::simulator`, namespace `simulator`).
 - **Breaking**: `register_web_plugin`, `register_qt_plugin` and `IphoneTuiPlugin` take a list of `IphoneOptions` instead of the names of the status, the node and the topics.
 - The web plugin is written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/iphone_srf.js`, served as `/iphone_srf.js` (was `/plugins/iphone.js`). It looks and works as before, and needs a srf-viz that serves `/swc.js`.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).

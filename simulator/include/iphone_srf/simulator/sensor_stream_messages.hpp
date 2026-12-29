@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace iphone_srf::sim::sensor_stream {
+namespace iphone_srf::simulator::sensor_stream {
 
 inline std::string varint(std::uint64_t value) {
   std::string out;
@@ -65,4 +65,4 @@ inline std::vector<std::string> chunks(std::uint32_t id, const std::string& mess
 }
 inline std::string heartbeat() { return big_endian(1) + big_endian(201) + big_endian(0) + big_endian(0); }
 
-}  // namespace iphone_srf::sim::sensor_stream
+}  // namespace iphone_srf::simulator::sensor_stream

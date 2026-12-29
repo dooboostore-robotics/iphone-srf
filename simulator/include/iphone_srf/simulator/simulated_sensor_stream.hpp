@@ -1,7 +1,7 @@
 #pragma once
 // A simulated iPhone that runs the SensorStream app, fixed to a robot of srf-simulator. It has no node of its own: the real
 // SensorStreamNode connects to it through a fake usbmuxd, so protocol, clock and reconnects are the real ones.
-//   sim::SimulatedSensorStream phone;           // must outlive the Simulator
+//   simulator::SimulatedSensorStream phone;           // must outlive the Simulator
 //   simulator.add_plugin(phone);                // or attach(): needs the robot's CameraMount (its true pose)
 //   SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", phone.usbmuxd_socket()}});
 // IMU, and a GPS fix each second. Noise, clock, delay and where it sits: options.phone (srf-simulator's sensors/phone_imu.hpp).
@@ -13,13 +13,13 @@
 #include <random>
 #include <string>
 
-#include "iphone_srf/sim/fake_usbmuxd.hpp"
+#include "iphone_srf/simulator/fake_usbmuxd.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_simulator/mounts/camera_mount.hpp"
 #include "srf_simulator/sensors/phone_imu.hpp"
 #include "srf_simulator/sim_plugin.hpp"
 
-namespace iphone_srf::sim {
+namespace iphone_srf::simulator {
 
 struct SimulatedSensorStreamOptions {
   srf_simulator::sensors::PhoneImuOptions phone;
@@ -60,4 +60,4 @@ class SimulatedSensorStream final : public srf_simulator::SimPlugin {
   FakeUsbmuxd usbmuxd_;     // last: its thread uses the rest
 };
 
-}  // namespace iphone_srf::sim
+}  // namespace iphone_srf::simulator

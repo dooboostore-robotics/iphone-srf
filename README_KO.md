@@ -158,7 +158,7 @@ ctest --test-dir build --output-on-failure
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-`SensorStreamNode` 를 가짜 usbmuxd ([sim/include/iphone_srf/sim/fake_usbmuxd.hpp](sim/include/iphone_srf/sim/fake_usbmuxd.hpp)) 에 연결해 돌린다. 폰을 물어보는지, 앱의 포트에 붙는지, 기본은 IMU 만 내고 켠 것은 마저 내는지, 도는 동안 켜고 꺼지는지, 크기가 안 맞는 메시지를 버리는지, 뽑았다 꽂으면 돌아오는지, 앱이 듣고 있지 않거나 아무것도 보내지 않을 때 할 일을 알려 주는지 확인한다. `[ OK ] sensor_stream_node_…` 여덟 줄과 `all tests passed (8 ran)` 이 나와야 한다. 폰이 있으면 [폰에서 할 일](#폰에서-할-일)을 따라 하고, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 노드를 만든다.
+`SensorStreamNode` 를 가짜 usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) 에 연결해 돌린다. 폰을 물어보는지, 앱의 포트에 붙는지, 기본은 IMU 만 내고 켠 것은 마저 내는지, 도는 동안 켜고 꺼지는지, 크기가 안 맞는 메시지를 버리는지, 뽑았다 꽂으면 돌아오는지, 앱이 듣고 있지 않거나 아무것도 보내지 않을 때 할 일을 알려 주는지 확인한다. `[ OK ] sensor_stream_node_…` 여덟 줄과 `all tests passed (8 ran)` 이 나와야 한다. 폰이 있으면 [폰에서 할 일](#폰에서-할-일)을 따라 하고, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 노드를 만든다.
 
 ### 7. 내 프로젝트에서 사용하기
 
@@ -374,20 +374,20 @@ target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # 또는 iphone_
 
 ## 시뮬레이터
 
-`sim/` 에는 [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator) 용 폰 `iphone_srf::sim::SimulatedSensorStream` 이 있다. 시뮬레이션의 로봇에 붙어 앱과 같은 방식으로 IMU 를 보내므로 (가짜 usbmuxd 를 거친 protobuf) 진짜 `SensorStreamNode` 가 거기에 연결한다: 프로토콜 · 시계 맞추기 · 다시 연결하기 · 켜고 끄기가 모두 진짜와 같다. IMU 와, 1초마다 GPS 위치를 보낸다.
+`simulator/` 에는 [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator) 용 폰 `iphone_srf::simulator::SimulatedSensorStream` 이 있다. 시뮬레이션의 로봇에 붙어 앱과 같은 방식으로 IMU 를 보내므로 (가짜 usbmuxd 를 거친 protobuf) 진짜 `SensorStreamNode` 가 거기에 연결한다: 프로토콜 · 시계 맞추기 · 다시 연결하기 · 켜고 끄기가 모두 진짜와 같다. IMU 와, 1초마다 GPS 위치를 보낸다.
 
 ```cmake
-add_subdirectory(<path>/iphone-srf/sim ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_sim)  # srf-simulator 다음에
-target_link_libraries(my_simulator PRIVATE iphone_srf::sim)
+add_subdirectory(<path>/iphone-srf/simulator ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_simulator)  # srf-simulator 다음에
+target_link_libraries(my_simulator PRIVATE iphone_srf::simulator)
 ```
 
 ```cpp
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
-#include "iphone_srf/sim/simulated_sensor_stream.hpp"
+#include "iphone_srf/simulator/simulated_sensor_stream.hpp"
 
-iphone_srf::sim::SimulatedSensorStreamOptions options;
+iphone_srf::simulator::SimulatedSensorStreamOptions options;
 options.phone.rpy = {1.5708, 0.0, 1.5708};      // 로봇의 기준에서 본 붙인 각도 (rad)
-iphone_srf::sim::SimulatedSensorStream phone(options);  // 시뮬레이터보다 오래 살아야 한다
+iphone_srf::simulator::SimulatedSensorStream phone(options);  // 시뮬레이터보다 오래 살아야 한다
 simulator.add_plugin(phone);                    // 또는 phone.attach(...) 로 CameraMount 에
 iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", phone.usbmuxd_socket()}});
 ```
@@ -405,7 +405,7 @@ iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"usbmuxd_socket", 
 | 방향 | 기울기는 참값, 방위는 아무 데서나 시작 | 가정 |
 | GPS | 로봇의 참 위치를 `options.gps_origin` (북위 45°, 동경 10°, 100 m. x 가 동쪽) 둘레에 놓은 것. 오차는 1분쯤에 걸쳐 떠돈다: 옆으로 σ 3 m, 위로 6 m | 가정: 하늘이 트인 곳 |
 
-모두 옵션이다 (`options.phone`: srf-simulator 의 `sensors/phone_imu.hpp`). `noisy = false` 면 잡음이 꺼진다. seed 가 같으면 값도 같다. `imu/data` 의 시각은 0.3 배속에서 5 배속까지 늘 10 ms 늦었다 (2026-12-22 에 잰 값). 20 배속에서는 컴퓨터가 50 ms 만 멈칫해도 노드에게는 1 초라 시각 하나가 튈 수 있다. `sim/` 은 srf-simulator 에 그 헤더가 있을 때만 빌드된다.
+모두 옵션이다 (`options.phone`: srf-simulator 의 `sensors/phone_imu.hpp`). `noisy = false` 면 잡음이 꺼진다. seed 가 같으면 값도 같다. `imu/data` 의 시각은 0.3 배속에서 5 배속까지 늘 10 ms 늦었다 (2026-12-22 에 잰 값). 20 배속에서는 컴퓨터가 50 ms 만 멈칫해도 노드에게는 1 초라 시각 하나가 튈 수 있다. `simulator/` 은 srf-simulator 에 그 헤더가 있을 때만 빌드된다.
 
 ## 다른 앱 붙이기
 
@@ -418,7 +418,7 @@ include/iphone_srf/  usb_port.hpp  clock_offset.hpp       앱과 상관없는 �
                      nodes/sensor_stream/                 앱마다 폴더 하나: sensor_stream_node.hpp  sensor_stream_protocol.hpp
 src/                 같은 짜임
 tests/               test_usb_port.cpp  sensor_stream/
-sim/                 srf-simulator 용 가짜 폰, 테스트도 쓰는 대역 (fake_usbmuxd.hpp) — "시뮬레이터" 참고
+simulator/                 srf-simulator 용 가짜 폰, 테스트도 쓰는 대역 (fake_usbmuxd.hpp) — "시뮬레이터" 참고
 viz/                 뷰어 플러그인: core/ qt/ tui/ web/ — "뷰어 플러그인" 참고
 ```
 

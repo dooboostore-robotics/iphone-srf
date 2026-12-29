@@ -18,7 +18,7 @@
 #include <thread>
 #include <utility>
 
-namespace iphone_srf::sim {
+namespace iphone_srf::simulator {
 
 // A Unix socket that listens at the path, -1 = it could not
 inline int listen_at(const std::string& path, int backlog) {
@@ -136,4 +136,4 @@ class FakeUsbmuxd {
   std::thread thread_;
 };
 
-}  // namespace iphone_srf::sim
+}  // namespace iphone_srf::simulator

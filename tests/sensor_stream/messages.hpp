@@ -3,11 +3,11 @@
 #include <cstdint>
 #include <string>
 
-#include "iphone_srf/sim/sensor_stream_messages.hpp"
+#include "iphone_srf/simulator/sensor_stream_messages.hpp"
 
 namespace messages {
 
-using namespace iphone_srf::sim::sensor_stream;
+using namespace iphone_srf::simulator::sensor_stream;
 
 inline constexpr std::uint64_t kStamp = 5'000'000'000;  // 5 s on the phone's clock
 

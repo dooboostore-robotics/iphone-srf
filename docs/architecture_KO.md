@@ -25,7 +25,7 @@ flowchart LR
 | 파서 | `nodes/sensor_stream/sensor_stream_protocol.*` | 순수 함수. 크기를 모두 확인한다 |
 | USB | `usb_port.*` | 어느 앱에나: usbmuxd 에 폰을 묻고, 앱의 포트를 열고, 연결이 끝나면 1 초 뒤에 다시 해 본다 |
 | 시계 | `clock_offset.*` | 어느 앱에나: 폰 시각 → 이 컴퓨터 시각 |
-| 시뮬 폰 | `sim/` | 가짜 usbmuxd 를 거쳐 같은 바이트를 말한다 |
+| 시뮬 폰 | `simulator/` | 가짜 usbmuxd 를 거쳐 같은 바이트를 말한다 |
 | 뷰어 | `viz/` | 웹 · Qt · 터미널 플러그인. 토픽과 파라미터 서비스만 쓴다 |
 
 ## 스레드

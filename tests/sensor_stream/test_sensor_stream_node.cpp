@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_node.hpp"
-#include "iphone_srf/sim/fake_usbmuxd.hpp"
+#include "iphone_srf/simulator/fake_usbmuxd.hpp"
 #include "messages.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
@@ -21,7 +21,7 @@ namespace msgs = srf_engine::msgs;
 
 namespace {
 
-using iphone_srf::sim::FakeUsbmuxd;
+using iphone_srf::simulator::FakeUsbmuxd;
 using messages::frame;
 const std::string kHeartbeat = messages::heartbeat();
 
