@@ -22,7 +22,7 @@ SRF_TEST(iphone_screen_shows_device_values) {
   app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
-  drive.press("y");  // 탭 글자 = 바로 그 탭
+  drive.open_tab("y");
   CHECK(drive.shows("Main › iPhone"));
   CHECK(drive.shows("iPhone: no data"));
 
@@ -57,7 +57,7 @@ SRF_TEST(iphone_screen_switches_a_topic_through_the_node_parameter) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
-  drive.press("y");
+  drive.open_tab("y");
   CHECK(drive.shows("depth: ○ off"));
 
   msgs::DiagnosticArray array;
@@ -104,7 +104,7 @@ SRF_TEST(iphone_screen_keeps_two_phones_apart) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(iphone_srf::viz::Iphones{{.prefix = "left"}, {.prefix = "right"}}));
   srf_viz::tui::TuiDriver drive(app, 120, 40);
-  drive.press("y");
+  drive.open_tab("y");
   msgs::DiagnosticArray array;
   array.status.resize(2);
   array.status[0].name = "left", array.status[0].message = "left is fine", array.status[0].values = {{"depth_rate", "off"}};

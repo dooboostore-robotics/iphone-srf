@@ -361,7 +361,7 @@ IMU 의 가속도 말고는 값을 온 그대로 넘긴다. 오른쪽 칸은 자
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
 |---|---|---|---|
 | Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (탭과 dock "iPhone") |
-| 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴, 키 `y` → "iPhone" 화면) |
+| 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴 → "iPhone" 화면) |
 | 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (탭과 panel "iPhone") |
 
 아무것도 안 주면 `prefix` 없는 폰 한 대를 보인다. 여럿이면 셋 모두에 같은 prefix 목록을 준다: `register_web_plugin(registry, {{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})` (`viz/core/iphone_options.hpp`). 그러면 탭에는 폰들이 나란히, 패널에는 폰마다 한 묶음씩 나온다. 이름 옆 화살표를 누르면 그 폰이 양쪽에서 함께 접히고, 접힌 폰의 영상과 IMU 는 받지 않는다. 웹 뷰어는 접은 것과 안 받는 것을 주소에 남긴다. 터미널은 화면 하나에 폰마다 메뉴 한 줄이다. 웹 플러그인의 `configure()` 가 이 저장소의 `artifacts/viz/web` (`viz/web/front/*.ts` 로 지은 `iphone_srf.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없다.

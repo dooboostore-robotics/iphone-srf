@@ -361,7 +361,7 @@ Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-v
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `iphone_srf::viz_qt` (`viz/qt/iphone_srf_qt_plugin.hpp`) | `iphone_srf::viz::register_qt_plugin(registry);` | `iphone` (tab and dock "iPhone") |
-| Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `y` → "iPhone" screen) |
+| Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu → "iPhone" screen) |
 | Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (tab and panel "iPhone") |
 
 Without more they show the one phone without a `prefix`. For several, give the list of prefixes, the same in all three: `register_web_plugin(registry, {{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})` (`viz/core/iphone_options.hpp`). The tab then shows the phones side by side and the panel one group for each. The arrow at a name folds that phone in both; a folded phone's pictures and IMU are not received. The web viewer keeps what is folded or not received in the address. The terminal shows one screen with a menu line for each phone. The web plugin's `configure()` adds this repo's `artifacts/viz/web` (holding `iphone_srf.js`, built from `viz/web/front/*.ts`) to the gateway's static folders, so the app needs no copy of the JS.

@@ -1,6 +1,6 @@
 #pragma once
 // iphone-srf 기능 (터미널): 폰마다 diagnostics 의 자기 항목을 지켜본다. 메인 메뉴 한 줄 → 폰이 하나면 그 IphonePage, 여럿이면 고르는 목록 (IphonesPage).
-// menu_key = 메인 메뉴 키.   IphoneTuiPlugin({{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})
+// menu_key = 탭의 이름 (다른 탭과 달라야 한다).   IphoneTuiPlugin({{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})
 #include <memory>
 #include <string>
 #include <vector>
