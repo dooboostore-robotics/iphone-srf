@@ -70,7 +70,7 @@ void thin_out(srf_engine::msgs::PointCloud2& cloud, std::int64_t decimation) {
 }  // namespace
 
 SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
-    : Node(context, std::move(name), std::move(parameters)),
+    : LifecycleNode(context, std::move(name), std::move(parameters)),
       prefix_(declare_parameter<std::string>("prefix", "", read_only(), prefix_ok).value()),
       imu_frame_(declare_parameter<std::string>("imu_frame", "imu_link", read_only()).value()),
       wifi_(declare_parameter<std::string>("connection", "usb", read_only()).value() == "wifi") {
@@ -110,13 +110,50 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
   data_timeout_ = declare_parameter<double>("data_timeout", 1.0, positive);
   diagnostics_name_ = declare_parameter<std::string>("diagnostics_name", prefix_.empty() ? "iPhone" : prefix_);
   reported_at_ = now();
-  port_->start([this] { return read_frames(); });
   diagnostics_timer_ = create_timer(period, [this] { publish_diagnostics(); });
+  create_wall_timer(0.1, [this] {
+    if (!port_->is_connected()) there_ = false;  // cut to skip what came late, and the phone did not come back
+    const bool here = there();
+    follow_device(here, here ? "data comes" : trouble());
+  });
+  autostart();
+}
+
+SensorStreamNode::CallbackReturn SensorStreamNode::on_configure(const State&) {
+  port_->start([this] {
+    std::string why = read_frames();
+    if (!why.empty()) there_ = false;  // "" = it only skips what came late, and is back at once
+    return why;
+  });
+  return CallbackReturn::SUCCESS;
+}
+
+SensorStreamNode::CallbackReturn SensorStreamNode::on_activate(const State&) {
+  touch_off_ = false;
+  if (there()) return CallbackReturn::SUCCESS;
+  set_reason(trouble());
+  return CallbackReturn::FAILURE;  // active when data comes
+}
+
+SensorStreamNode::CallbackReturn SensorStreamNode::on_deactivate(const State&) {
+  touch_off_ = there();  // the phone is there: a person switches the node off, and the touches with it
+  return CallbackReturn::SUCCESS;
+}
+
+SensorStreamNode::CallbackReturn SensorStreamNode::on_cleanup(const State&) {
+  port_->stop();
+  there_ = false;
+  touch_off_ = true;
+  return CallbackReturn::SUCCESS;
+}
+
+std::string SensorStreamNode::trouble() const {
+  const std::string why = port_->trouble();
+  return !why.empty() ? why : port_->is_connected() ? "connected, waiting for data" : "connecting";
 }
 
 SensorStreamNode::~SensorStreamNode() {
-  shutdown();  // first: the closed connection is no fault to report
-  port_->stop();
+  shutdown();  // the closed connection is no fault to report: on_cleanup closes it after the timers have ended
 }
 
 // USB: PeerTalk frames - version, type, tag, size, then the payload. Type 200 = length + one message, 201 = heartbeat
@@ -183,6 +220,10 @@ std::string SensorStreamNode::read_frames() {
       std::lock_guard<std::mutex> lock(mutex_);
       counts_.any_at = now();
       if (first && before && !skipping_) ++counts_.reconnects;
+    }
+    if (first) {
+      there_ = true;
+      follow_device(true, "data comes");  // here, not in the timer: the first message goes out too
     }
     first = skipping_ = false;
     on_message(message.data(), message.size());
@@ -251,7 +292,7 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
 }
 
 void SensorStreamNode::publish_touch() {
-  if (!touch_enabled_.value()) return;
+  if (!touch_enabled_.value() || touch_off_) return;
   const double time = now();
   srf_engine::Json json;
   {
@@ -261,7 +302,7 @@ void SensorStreamNode::publish_touch() {
   auto header = srf_engine::Json::object();
   header["stamp"] = time;
   json["header"] = std::move(header);
-  publish(touch_topic_, srf_engine::msgs::String{json.dump()}, srf_engine::QOS_SENSOR_DATA);
+  context().topics().publish(resolve_name(touch_topic_), srf_engine::msgs::String{json.dump()}, srf_engine::QOS_SENSOR_DATA);  // not as this node: it needs no phone, so it goes on while the node is inactive for the lack of one
   ++touches_;
 }
 

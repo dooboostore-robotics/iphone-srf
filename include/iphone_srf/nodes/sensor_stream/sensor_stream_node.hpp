@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -14,7 +15,7 @@
 #include "iphone_srf/clock_offset.hpp"
 #include "iphone_srf/nodes/sensor_stream/sensor_stream_protocol.hpp"
 #include "iphone_srf/phone_port.hpp"
-#include "srf_engine/node.hpp"
+#include "srf_engine/lifecycle/lifecycle_node.hpp"
 
 namespace iphone_srf {
 
@@ -27,6 +28,10 @@ class TouchArea;
 //
 // A viewer can press the phone's screen (the app itself sends no touches): what it sends on touch_input is published on `touch`, 50 times a second,
 // also while nobody presses — iphone_srf/touch.hpp
+//
+// States (LifecycleNode, srf-engine docs/lifecycle.md): configure looks for the phone, active publishes, cleanup closes the connection. It starts by itself.
+// Active with the first data of a connection, inactive while there is no connection — unless a person deactivated it: then it stays off.
+// Touches need no phone: they go on while it is away, and stop when a person deactivates the node.
 //
 // Parameters:
 //   enable_touch false: publish `touch`; works without a phone too
@@ -48,13 +53,19 @@ class TouchArea;
 //   queues it, and the data gets older and older; a new connection empties that queue. `delay` on `diagnostics` tells how old the data is,
 //   against the fastest message of this connection, `skips` how often it was skipped. USB only: over Wi-Fi the app does not come back by itself (seen on an iPhone 11 Pro Max)
 //   diagnostics_period 1.0 s, data_timeout 1.0 s (gps: 10 s more), diagnostics_name "iPhone"
-class SensorStreamNode final : public srf_engine::Node {
+class SensorStreamNode final : public srf_engine::LifecycleNode {
  public:
   explicit SensorStreamNode(srf_engine::Context& context, std::string name = "sensor_stream",
                             std::map<std::string, srf_engine::ParamValue> parameters = {});
   ~SensorStreamNode() override;
 
  private:
+  CallbackReturn on_configure(const State& previous) override;
+  CallbackReturn on_activate(const State& previous) override;
+  CallbackReturn on_deactivate(const State& previous) override;
+  CallbackReturn on_cleanup(const State& previous) override;
+  [[nodiscard]] bool there() const { return there_ && port_->is_connected(); }
+  [[nodiscard]] std::string trouble() const;
   static constexpr std::size_t kKinds = 5;  // sensor_stream::Data
 
   [[nodiscard]] std::string read_frames();                      // the port's thread, one connection
@@ -79,6 +90,8 @@ class SensorStreamNode final : public srf_engine::Node {
   ClockOffset clock_;     // (the port's thread)
   bool behind_ = false, skipping_ = false;  // (the port's thread) later than max_delay · this connection was made for that
   std::optional<double> fastest_;  // (the port's thread) smallest arrival - phone stamp of this connection
+  std::atomic<bool> there_{false};  // data came on this connection
+  std::atomic<bool> touch_off_{false};  // a person switched the node off
   bool renewed_ = false;  // (the port's thread) a silent connection was already replaced once
 
   struct Counts {

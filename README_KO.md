@@ -159,7 +159,7 @@ ctest --test-dir build --output-on-failure
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-`SensorStreamNode` 를 가짜 usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) 에 연결해 돌린다. 폰을 물어보는지, 앱의 포트에 붙는지, 기본은 IMU 만 내고 켠 것은 마저 내는지, 도는 동안 켜고 꺼지는지, 크기가 안 맞는 메시지를 버리는지, 뽑았다 꽂으면 돌아오는지, 앱이 듣고 있지 않거나 아무것도 보내지 않을 때 할 일을 알려 주는지 확인한다. `[ OK ] sensor_stream_node_…` 여덟 줄과 `all tests passed (8 ran)` 이 나와야 한다. 폰이 있으면 [폰에서 할 일](#폰에서-할-일)을 따라 하고, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 노드를 만든다.
+`SensorStreamNode` 를 가짜 usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) 에 연결해 돌린다. 폰을 물어보는지, 앱의 포트에 붙는지, 기본은 IMU 만 내고 켠 것은 마저 내는지, 도는 동안 켜고 꺼지는지, 크기가 안 맞는 메시지를 버리는지, 뽑았다 꽂으면 돌아오는지, 앱이 듣고 있지 않거나 아무것도 보내지 않을 때 할 일을 알려 주는지 확인한다. `[ OK ] sensor_stream_node_…` 열여섯 줄과 `all tests passed (16 ran)` 이 나와야 한다. 폰이 있으면 [폰에서 할 일](#폰에서-할-일)을 따라 하고, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 노드를 만든다.
 
 ### 7. 내 프로젝트에서 사용하기
 
@@ -240,6 +240,8 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 | `diagnostics_name` | `prefix`, 없으면 `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 
 노드는 자기 상태를 1초마다 `diagnostics` 로 낸다: state, waiting, reconnects, connected, connection (`usb`, 또는 `wifi` 와 포트), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate · touch_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
+
+`SensorStreamNode` 에는 상태가 있다 ([lifecycle](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/lifecycle_KO.md)): 휴대폰의 데이터가 처음 오면 `active`, 연결이 없는 동안 `inactive`, 다시 오면 다시 `active` 다. `sensor_stream/change_state` 에 `deactivate` 를 주면 연결을 둔 채 토픽을 모두 멈추고, `cleanup` 은 연결을 닫는다. 사람이 끈 노드는 사람이 켤 때까지 꺼져 있다. 앱이 할 일은 없다. 화면에서 누른 터치는 폰이 없어도 되므로 폰이 빠져도 계속 나가고, 사람이 켜져 있는 노드를 끄거나 (`deactivate`) 정리하면 (`cleanup`) 멈춘다.
 
 ### 폰 여러 대
 

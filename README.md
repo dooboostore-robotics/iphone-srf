@@ -159,7 +159,7 @@ You should see `100% tests passed, 0 tests failed out of 1` (`iphone_srf_tests`:
 SRF_TEST_FILTER=sensor_stream_node ./build/iphone_srf_tests
 ```
 
-This runs `SensorStreamNode` against a stand-in usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, comes back after an unplug, and says what to do when the app is not listening or sends nothing. You should see eight `[ OK ] sensor_stream_node_…` lines and `all tests passed (8 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+This runs `SensorStreamNode` against a stand-in usbmuxd ([simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp](simulator/include/iphone_srf/simulator/fake_usbmuxd.hpp)) and checks that it asks for the phone, connects to the app's port, publishes the IMU alone by default and the rest when enabled, switches topics while it runs, drops messages whose size does not fit, comes back after an unplug, and says what to do when the app is not listening or sends nothing. You should see sixteen `[ OK ] sensor_stream_node_…` lines and `all tests passed (16 ran)`. With a phone, follow [On the phone](#on-the-phone) and create the node as shown in [Use it in your srf project](#use-it-in-your-srf-project).
 
 ### 7. Use it in your project
 
@@ -240,6 +240,8 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 | `diagnostics_name` | `prefix`, or `iPhone` without one | Name in the `diagnostics` status. Changeable at run time |
 
 The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, connection (`usb`, or `wifi` and its port), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate · touch_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
+
+`SensorStreamNode` has states ([lifecycle](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/lifecycle.md)): `active` with the first data of the phone, `inactive` while there is no connection, and `active` again when the data is back. `sensor_stream/change_state` with `deactivate` stops all its topics and keeps the connection, `cleanup` closes it; a node a person deactivated stays off until a person activates it. No app needs to do anything. Touches from a viewer need no phone: they go on without one, and stop when a person deactivates the active node or cleans it up.
 
 ### Several phones
 

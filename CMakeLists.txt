@@ -48,6 +48,7 @@ if(IPHONE_SRF_BUILD_TESTS)
     tests/sensor_stream/test_sensor_stream_protocol.cpp
     tests/sensor_stream/test_sensor_stream_node.cpp
     tests/sensor_stream/test_touch.cpp
+    tests/sensor_stream/test_sensor_stream_lifecycle.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(iphone_srf_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/simulator/include)  # the fake phone
   target_link_libraries(iphone_srf_tests PRIVATE iphone_srf::iphone_srf)

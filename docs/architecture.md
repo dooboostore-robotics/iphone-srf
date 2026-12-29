@@ -73,6 +73,8 @@ The stamp: the message that came fastest gives the offset between the two clocks
 
 ## States
 
+The node itself is a `LifecycleNode`: `active` from the first data of the phone on a connection, `inactive` while there is no connection, and `inactive` for as long as a person switched it off. A connection that falls silent stays `active`; `diagnostics` warns.
+
 `state` in `diagnostics`:
 
 ```mermaid

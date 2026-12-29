@@ -73,6 +73,8 @@ sequenceDiagram
 
 ## 상태
 
+노드는 `LifecycleNode` 다: 연결되어 휴대폰의 데이터가 처음 오면 `active`, 연결이 없으면 `inactive`, 사람이 끄면 켤 때까지 `inactive`. 연결은 있는데 조용해지면 `active` 그대로이고 `diagnostics` 가 경고한다.
+
 `diagnostics` 의 `state`:
 
 ```mermaid
