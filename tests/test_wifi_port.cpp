@@ -111,6 +111,36 @@ SRF_TEST(sensor_stream_node_puts_chunks_together_over_wifi_and_takes_the_phone_b
   CHECK(seen.wait([&] { return seen.imus == 2; }));
 }
 
+// On a real iPhone the connection comes first and Start Streaming later; the app does not connect again when it is hung up on
+SRF_TEST(wifi_port_keeps_a_quiet_phone_until_another_connection_comes) {
+  std::atomic<int> sessions{0}, bytes{0};
+  iphone_srf::WifiPort port(0);
+  port.start([&] {
+    ++sessions;
+    char byte = 0;
+    while (port.read(&byte, 1)) ++bytes;
+    return std::string(iphone_srf::PhonePort::kEnded);
+  });
+  const auto wait = [](const auto& ready) {
+    for (int i = 0; i < 2000 && !ready(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return ready();
+  };
+  CHECK(wait([&] { return port.port() != 0; }));
+  const Phone quiet(port.port());
+  CHECK(wait([&] { return sessions == 1; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(3500));  // longer than the 3 s after which the cable is given up
+  quiet.send("a");
+  CHECK(wait([&] { return bytes == 1; }));
+  CHECK_EQ(1, sessions.load());
+  const Phone again(port.port());
+  again.send("b");
+  std::this_thread::sleep_for(std::chrono::seconds(1));  // a short gap is no reason to give way
+  quiet.send("a");
+  CHECK(wait([&] { return bytes == 2; }));
+  CHECK_EQ(1, sessions.load());
+  CHECK(wait([&] { return bytes == 3 && sessions == 2; }));
+}
+
 SRF_TEST(sensor_stream_node_keeps_two_phones_apart_by_their_prefix) {
   srf_engine::Context context;
   std::mutex mutex;

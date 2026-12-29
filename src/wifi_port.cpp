@@ -4,6 +4,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -69,8 +70,23 @@ std::string WifiPort::connect_once() {
     if (::poll(&wait, 1, 200) > 0) phone.fd = ::accept(server_.fd, nullptr, nullptr);
   }
   const timeval timeout{0, 200'000};  // so that stop() is heard
-  if (::setsockopt(phone.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) return "the connection of the iPhone cannot be used";
+  const int on = 1, idle = 5, interval = 2, tries = 3;  // a phone that left the network answers no probe: the read fails after 11 s
+#ifdef TCP_KEEPIDLE
+  constexpr int kIdle = TCP_KEEPIDLE;
+#else
+  constexpr int kIdle = TCP_KEEPALIVE;  // macOS
+#endif
+  if (::setsockopt(phone.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 || ::setsockopt(phone.fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on)) != 0 ||
+      ::setsockopt(phone.fd, IPPROTO_TCP, kIdle, &idle, sizeof(idle)) != 0 || ::setsockopt(phone.fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval)) != 0 ||
+      ::setsockopt(phone.fd, IPPROTO_TCP, TCP_KEEPCNT, &tries, sizeof(tries)) != 0) {
+    return "the connection of the iPhone cannot be used";
+  }
   return run(phone.fd);
+}
+
+bool WifiPort::is_dead(int silent_reads) const {
+  pollfd next{server_.fd, POLLIN, 0};
+  return PhonePort::is_dead(silent_reads) && ::poll(&next, 1, 0) > 0;
 }
 
 }  // namespace iphone_srf

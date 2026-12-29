@@ -14,7 +14,7 @@ namespace iphone_srf {
 class PhonePort {
  public:
   using Session = std::function<std::string()>;  // called on the port's thread for each connection; returns why it ended ("" = connect again at once)
-  static constexpr const char* kEnded = "the app closed the connection or sent nothing for 3 s";  // what to return after a failed read()
+  static constexpr const char* kEnded = "the app closed the connection or does not answer any more";  // what to return after a failed read()
 
   virtual ~PhonePort() = default;  // the derived class calls stop() in its own destructor: the thread uses it
   PhonePort(const PhonePort&) = delete;
@@ -22,7 +22,7 @@ class PhonePort {
 
   void start(Session session);
   void stop();
-  // For the session only: waits for exactly size bytes. false = closed, silent for 3 s, or stop()
+  // For the session only: waits for exactly size bytes. false = closed, dead, or stop()
   [[nodiscard]] bool read(void* to, std::size_t size) const { return read_exactly(fd_, to, size); }
   [[nodiscard]] bool is_connected() const { return connected_; }
   // Why there is no connection, in words that say what to do ("" while connected)
@@ -35,6 +35,8 @@ class PhonePort {
   [[nodiscard]] bool read_exactly(int fd, void* to, std::size_t size) const;
   [[nodiscard]] bool stopping() const { return stop_; }
   void set_trouble(std::string why);
+  // Asked after every 200 ms without a byte (silent_reads in a row): is the connection given up? Here: after 3 s
+  [[nodiscard]] virtual bool is_dead(int silent_reads) const;
 
  private:
   void work();

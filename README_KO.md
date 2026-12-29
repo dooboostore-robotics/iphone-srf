@@ -82,6 +82,7 @@ flowchart LR
 노드의 `connection` 을 `wifi` 로 준다. 방향이 반대다: 노드가 `wifi_port` (5678) 에서 기다리고 폰이 붙는다. 앱의 **Settings › Network** 에서 와이파이를 고르고, 이 컴퓨터의 주소 (노드가 `diagnostics` 와 로그에 적는다) 와 포트를 넣고 **Start Streaming** 을 누른다. 폰과 컴퓨터가 같은 네트워크에 있어야 한다.
 
 - 암호화되지 않고, 같은 네트워크의 아무 기기나 이 포트에 붙을 수 있다: 믿는 네트워크에서만 쓴다.
+- 폰은 먼저 붙고 나중에 보내도 된다: 노드는 조용한 폰을 끊지 않는다. 폰이 네트워크를 떠나거나 (11 초 뒤에 안다) 같은 포트에 새 연결이 기다리는데 3 초 동안 조용하면 끊는다.
 - 노드가 연결을 끊으면 앱이 스스로 다시 붙지 않는다 (20 초 기다렸다): **Start Streaming** 을 다시 누른다. 그래서 `max_delay` 는 여기서 아무 일도 하지 않는다.
 - iPhone 11 Pro Max 하나, Wi-Fi 6 (5 GHz, 80 MHz) 로 30 초 잰 값: 깊이 640 × 360 30 Hz 와 IMU 50 Hz, 13.8 MB/s, 끊김 없음, 가장 빠른 메시지보다 늦어야 0.054 초. 컬러와 점구름은 재지 않았다.
 
@@ -197,7 +198,7 @@ target_link_libraries(my_robot PRIVATE iphone_srf::iphone_srf)
 | `connected, but no imu data - …` (또는 color, depth, pointcloud) | 앱의 Dashboard 에서 그 센서를 켜거나, 노드에서 그 토픽을 [끈다](#토픽-켜고-끄기). |
 | `connected, everything is off` | 고장이 아니다: 노드에서 토픽을 모두 껐다. |
 | `messages with an unexpected form are dropped (bad_messages)` | 앱이 이 드라이버가 모르는 꼴로 보낸다 (예: 픽셀에 2 바이트가 아닌 깊이). 앱 버전과 아이폰 기종을 적어 issue 를 연다. |
-| `the app closed the connection or sent nothing for 3 s` | 앱이 열려 스트리밍 중인지, 케이블이 꽂혀 있는지 본다. 노드가 1초마다 다시 시도한다. |
+| `the app closed the connection or does not answer any more` | 앱이 열려 스트리밍 중인지, 케이블이 꽂혀 있는지 본다. 노드가 1초마다 다시 시도한다. |
 | `unknown data on the app's port` | 다른 앱이 이 포트를 쓰고 있다. |
 | `usbmuxd closed the connection` | 폰을 뽑았다 다시 꽂는다. |
 

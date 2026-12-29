@@ -26,6 +26,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Fixed
 
+- Wi-Fi: a phone that connected and did not send within 3 s was hung up on, and the app does not connect again by itself. A quiet phone stays connected now (seen on two real iPhones: Start Streaming came 18 s and 73 s after the connection).
 - Qt: the switches of the streams do not hold up the window while the robot does not answer.
 - `pointcloud`: the field `rgb` is `FLOAT32` as in ROS (the app calls the same bytes `UINT32`), so that maps made from it are no longer gray.
 - With a phone that macOS knows over Wi-Fi in the list, the one on the cable is used.

@@ -14,6 +14,8 @@ class WifiPort final : public PhonePort {
 
  private:
   [[nodiscard]] std::string connect_once() override;
+  // A phone that is quiet stays: it connects before the user taps Start Streaming, and does not come back by itself. Quiet for 3 s, it gives way to one that comes anew
+  [[nodiscard]] bool is_dead(int silent_reads) const override;
 
   const int port_;
   std::atomic<int> bound_{0};

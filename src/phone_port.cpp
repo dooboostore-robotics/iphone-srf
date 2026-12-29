@@ -10,7 +10,7 @@
 namespace iphone_srf {
 
 namespace {
-constexpr int kSilentReads = 15;  // × 200 ms (the receive timeout of the sockets) = 3 s without a byte: the connection is dead
+constexpr int kSilentReads = 15;  // × 200 ms (the receive timeout of the sockets) = 3 s without a byte: the app sends heartbeats over the cable, so the connection is dead
 }  // namespace
 
 Socket::~Socket() {
@@ -56,6 +56,8 @@ std::string PhonePort::run(int fd) {
   return session_();
 }
 
+bool PhonePort::is_dead(int silent_reads) const { return silent_reads >= kSilentReads; }
+
 bool PhonePort::read_exactly(int fd, void* to, std::size_t size) const {
   auto* at = static_cast<char*>(to);
   int silent = 0;
@@ -66,7 +68,7 @@ bool PhonePort::read_exactly(int fd, void* to, std::size_t size) const {
       at += got;
       size -= static_cast<std::size_t>(got);
       silent = 0;
-    } else if (got == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) || ++silent >= kSilentReads) {
+    } else if (got == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) || is_dead(++silent)) {
       return false;
     }
   }

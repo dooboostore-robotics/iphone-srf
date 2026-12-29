@@ -82,6 +82,7 @@ Parts, threads, one session from plug to unplug and the states: [architecture](d
 Set the node parameter `connection` to `wifi`. The direction is the other way round: the node waits on `wifi_port` (5678) and the phone connects to it. In the app choose Wi-Fi under **Settings › Network**, enter the address of this computer (the node says it on `diagnostics` and in the log) and the port, and tap **Start Streaming**. Phone and computer must be on the same network.
 
 - Nothing is encrypted, and any device on the network can connect to the port: only on a network you trust.
+- The phone may connect first and send later: the node keeps a quiet phone, until it has left the network (noticed after 11 s) or is quiet for 3 s while another connection waits at the port.
 - When the node closes the connection the app does not come back by itself (waited 20 s): tap **Start Streaming** again. So `max_delay` does nothing here.
 - Measured on one iPhone 11 Pro Max with Wi-Fi 6 (5 GHz, 80 MHz) for 30 s: depth 640 × 360 at 30 Hz and the IMU at 50 Hz, 13.8 MB/s, no gaps, at most 0.054 s later than the fastest message. Color and point cloud were not measured.
 
@@ -197,7 +198,7 @@ The node says what is wrong in the log and on `diagnostics` (and so in the viewe
 | `connected, but no imu data - …` (or color, depth, pointcloud) | Turn that sensor on in the app's Dashboard, or [switch it off](#switching-topics-on-and-off) in the node. |
 | `connected, everything is off` | Not a fault: all topics are switched off in the node. |
 | `messages with an unexpected form are dropped (bad_messages)` | The app sends something this driver does not expect, for example depth with other than 2 bytes a pixel. Please open an issue with the app version and the iPhone model. |
-| `the app closed the connection or sent nothing for 3 s` | Check that the app is still open and streaming and that the cable is in. The node tries again every second. |
+| `the app closed the connection or does not answer any more` | Check that the app is still open and streaming and that the cable is in. The node tries again every second. |
 | `unknown data on the app's port` | Another app listens on this port. |
 | `usbmuxd closed the connection` | Unplug the phone and plug it in again. |
 
