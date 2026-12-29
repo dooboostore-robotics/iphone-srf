@@ -1,9 +1,11 @@
 #pragma once
-// iphone-srf 기능 (터미널): diagnostics 의 "iPhone" 항목을 지켜보고, 경로 "iphone" 로 IphonePage, 메인 메뉴 한 줄.
-// status_name = 노드의 진단 이름, node = 켜고 끌 노드 이름, menu_key = 메인 메뉴 키.
+// iphone-srf 기능 (터미널): 폰마다 diagnostics 의 자기 항목을 지켜본다. 메인 메뉴 한 줄 → 폰이 하나면 그 IphonePage, 여럿이면 고르는 목록 (IphonesPage).
+// menu_key = 메인 메뉴 키.   IphoneTuiPlugin({{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "core/iphone_options.hpp"
 #include "srf_viz/tui/plugin.hpp"
 
 namespace srf_viz::core {
@@ -14,16 +16,15 @@ namespace iphone_srf::viz {
 
 class IphoneTuiPlugin final : public srf_viz::tui::Plugin {
  public:
-  explicit IphoneTuiPlugin(std::string status_name = "iPhone", std::string node = "sensor_stream", std::string menu_key = "y");
+  explicit IphoneTuiPlugin(Iphones phones = {{}}, std::string menu_key = "y");
   ~IphoneTuiPlugin() override;
   [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"iphone", "iPhone"}; }
   void install(srf_viz::tui::App& app) override;
 
  private:
-  std::string status_name_;
-  std::string node_;
+  Iphones phones_;
   std::string menu_key_;
-  std::unique_ptr<srf_viz::core::DeviceStatus> status_;
+  std::vector<std::unique_ptr<srf_viz::core::DeviceStatus>> statuses_;  // phones_ 와 같은 차례
 };
 
 }  // namespace iphone_srf::viz

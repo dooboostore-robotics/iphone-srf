@@ -144,6 +144,7 @@ SRF_TEST(sensor_stream_node_publishes_what_is_enabled) {
   CHECK(!seen.imu);
   CHECK_EQ(640U, seen.images["color"].width);
   CHECK_EQ(4U, seen.images["depth"].width);
+  CHECK_EQ(std::string("phone_depth"), seen.images["depth"].header.frame_id);  // without a prefix: as the app names it
   CHECK(std::abs(seen.images["depth"].header.stamp - context.now()) < 60.0);
   CHECK(seen.cloud && seen.cloud->width == 2);
   CHECK(seen.gps && seen.gps->latitude == 45.5 && std::abs(seen.gps->header.stamp - context.now()) < 60.0);

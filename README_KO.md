@@ -222,6 +222,7 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 |---|---|---|
 | `enable_imu` | `true` | IMU 를 낸다. 실행 중 변경 가능 |
 | `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | 컬러 카메라 / 깊이 / 점구름 / 위치를 낸다. 실행 중 변경 가능 |
+| `prefix` | 없음 | 모든 토픽 앞에 (`iphone_left` → `iphone_left/imu/data`), 그리고 `_` 를 붙여 모든 프레임 앞에 (`iphone_left_imu_link`) 붙는다: 폰마다 노드 하나 — [폰 여러 대](#폰-여러-대) 참고 (읽기 전용) |
 | `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | [토픽](#토픽) 표 | 토픽 이름 (읽기 전용) |
 | `imu_frame` | `imu_link` | IMU 의 프레임 (읽기 전용) |
 | `port` | `2345` | 앱의 USB 포트 (읽기 전용) |
@@ -232,11 +233,20 @@ iphone_srf::SensorStreamNode phone(context);  // 소멸될 때까지 imu/data �
 | `pointcloud_decimation` | `1` | N 점마다 하나만 낸다. 실행 중에 바꿀 수 있다 |
 | `max_delay` | `0` s | USB: 데이터가 이보다 늦으면 다시 붙어 최신 것부터 받는다 (0 = 끔). 케이블이 못 나르는 만큼 보내면 폰이 쌓아 두어 점점 늦어진다. 실행 중에 바꿀 수 있다 |
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | 상태 보고 간격. 이만큼 (GPS 는 10초 더) 데이터가 없으면 상태가 경고다. 실행 중 변경 가능 |
-| `diagnostics_name` | `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
+| `diagnostics_name` | `prefix`, 없으면 `iPhone` | `diagnostics` 상태에 쓰이는 이름. 실행 중 변경 가능 |
 
-노드는 자기 상태를 1초마다 `diagnostics` 로 낸다: state, waiting, reconnects, connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
+노드는 자기 상태를 1초마다 `diagnostics` 로 낸다: state, waiting, reconnects, connected, connection (`usb`, 또는 `wifi` 와 포트), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, 끄면 `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` 에서 폰의 원래 시각을 뺀 것), angular_speed (°/s), acceleration (벡터의 길이).
 
-폰이 여럿 꽂혀 있으면 usbmuxd 가 첫째로 알려 주는 것을 쓴다.
+### 폰 여러 대
+
+폰마다 노드 하나를 두고, 저마다 `prefix` 와 (와이파이면) 자기 포트를 준다. 그 폰의 앱에도 그 포트를 넣는다:
+
+```cpp
+iphone_srf::SensorStreamNode left(context, "iphone_left/sensor_stream", {{"prefix", "iphone_left"}, {"connection", "wifi"}, {"wifi_port", 5678}});
+iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"prefix", "iphone_right"}, {"connection", "wifi"}, {"wifi_port", 5679}});
+```
+
+뷰어 플러그인은 노드 이름이 `<prefix>/sensor_stream` 이라고 본다. USB 로는 한 대만 쓸 수 있다: usbmuxd 가 첫째로 알려 주는 폰이다. 예: srf-examples 의 `tests/iphone-slam`.
 
 ### 토픽 켜고 끄기
 
@@ -323,11 +333,11 @@ IMU 의 가속도 말고는 값을 온 그대로 넘긴다. 오른쪽 칸은 자
 
 ![웹 뷰어의 iPhone 탭: 가속도 · 도는 빠르기 · 방향 · 초당 횟수 그래프, 폰이 놓인 모습, 상태 패널](docs/images/iphone-view.png)
 
-*서 있는 로봇에 세워 붙인 시뮬레이션 폰을 보는 웹 플러그인. IMU 만 켰다.*
+*폰 두 대를 보는 웹 플러그인 (지어낸 데이터). 화살표는 폰을 접고, 네모 칸은 받기를 멈춘다.*
 
 [srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어용 선택 플러그인이다. 토픽과 파라미터 서비스만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작한다. 3초 동안 아무것도 오지 않으면 "no data" 로 표시한다.
 
-- **메인 탭** (웹, Qt) — 시간 축 하나를 같이 쓰는 실시간 그래프다 (10 · 30 · 60 초, 멈춤 단추): 가속도, 도는 빠르기, 방향 (x 빨강, y 초록, z 파랑), 데이터마다 초당 횟수, 그리고 위치가 잡히면 GPS 오차. 데이터가 빈 곳은 잇지 않고 비워 둔다. 그래프에 마우스를 대거나 ← → 를 누르면 그때의 값을 읽는다. 옆에는 폰의 지금 자세와, 컬러 카메라를 켜 둔 동안의 영상 (탭이 보이는 동안만 받는다) 이 나온다. 그릴 것이 없으면 왜 없는지와 할 일을 알려 준다.
+- **메인 탭** (웹, Qt) — 시간 축 하나를 같이 쓰는 실시간 그래프다 (10 · 30 · 60 초, 멈춤 단추): 가속도, 도는 빠르기, 방향 (x 빨강, y 초록, z 파랑), 데이터마다 초당 횟수, 그리고 위치가 잡히면 GPS 오차. 데이터가 빈 곳은 잇지 않고 비워 둔다. 그래프에 마우스를 대거나 ← → 를 누르면 그때의 값을 읽는다. 위에는 색 영상, 깊이 (가까우면 파랑, 멀면 빨강), 폰의 지금 자세가 나온다. 저마다 붙은 네모 칸은 이 화면이 그것을 받을지를 정하고, 다른 화면의 것은 끄지 않는다. 영상은 탭이 보이는 동안만 받는다. 그릴 것이 없으면 왜 없는지와 할 일을 알려 준다.
 - **오른쪽 패널** (웹, Qt) — 상태: 레벨과 메시지, 초당 횟수, 도는 빠르기, 가속도, 깨진 메시지 수, 값의 나이, 시계 차이, 위치. 그 아래 설정: 읽을 토픽 (로봇이 내는 것 가운데 고르거나 직접 적는다. 다음에도 남는다) 과 데이터마다 켜고 끄는 스위치 (노드의 `enable_*` 파라미터).
 - **터미널** — 같은 상태 (위치는 빼고) 와 스위치가 있는 화면 하나. 그래프는 없다.
 
@@ -337,7 +347,7 @@ IMU 의 가속도 말고는 값을 온 그대로 넘긴다. 오른쪽 칸은 자
 | 터미널 | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (메인 메뉴, 키 `y` → "iPhone" 화면) |
 | 웹 | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (탭과 panel "iPhone") |
 
-각 `register_*_plugin` 과 `IphoneTuiPlugin` 은 이름 둘을 선택 인자로 받는다: 노드의 `diagnostics_name` (기본값 `"iPhone"`) 과 스위치가 쓸 노드 이름 (기본값 `"sensor_stream"`)이다. Qt 와 웹은 처음에 읽을 토픽 (`imu/data`, `gps/fix`, `color_image/compressed`) 도 받는다. 사용자가 패널에서 고른 것이 이긴다. 웹 플러그인의 `configure()` 가 이 저장소의 `artifacts/viz/web` (`viz/web/front/*.ts` 로 지은 `iphone_srf.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없다.
+아무것도 안 주면 `prefix` 없는 폰 한 대를 보인다. 여럿이면 셋 모두에 같은 prefix 목록을 준다: `register_web_plugin(registry, {{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})` (`viz/core/iphone_options.hpp`). 그러면 탭에는 폰들이 나란히, 패널에는 폰마다 한 묶음씩 나온다. 이름 옆 화살표를 누르면 그 폰이 양쪽에서 함께 접히고, 접힌 폰의 영상과 IMU 는 받지 않는다. 웹 뷰어는 접은 것과 안 받는 것을 주소에 남긴다. 터미널은 화면 하나에 폰마다 메뉴 한 줄이다. 웹 플러그인의 `configure()` 가 이 저장소의 `artifacts/viz/web` (`viz/web/front/*.ts` 로 지은 `iphone_srf.js` 가 들어 있음) 를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없다.
 
 각 라이브러리는 해당 srf-viz target (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`) 이 있을 때만 빌드된다. 앱 뷰어가 직접 `viz/` 를 추가한다 — 여러 번 추가해도 안전하다:
 

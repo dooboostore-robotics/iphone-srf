@@ -1,5 +1,6 @@
 // Iphone 화면 시험: 진짜 diagnostics 토픽 → 화면 글, 다른 이름 항목은 무시
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include "core/iphone_report.hpp"
@@ -94,4 +95,44 @@ SRF_TEST(iphone_tab_says_why_there_is_nothing_to_see) {
   CHECK(has(trouble(status, "iPhone", "sensor_stream"), "plug it in"));  // the node's own words
   status.values[1].value = "99.8";
   CHECK(trouble(status, "iPhone", "sensor_stream").empty());
+}
+
+SRF_TEST(iphone_screen_keeps_two_phones_apart) {
+  srf_engine::Context context;
+  srf_engine::Node left(context, "left/sensor_stream", {{"node_diagnostics_period", 0.0}}), right(context, "right/sensor_stream", {{"node_diagnostics_period", 0.0}});
+  const auto left_depth = left.declare_parameter<bool>("enable_depth", false), right_depth = right.declare_parameter<bool>("enable_depth", false);
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(iphone_srf::viz::Iphones{{.prefix = "left"}, {.prefix = "right"}}));
+  srf_viz::tui::TuiDriver drive(app, 120, 40);
+  drive.press("y");
+  msgs::DiagnosticArray array;
+  array.status.resize(2);
+  array.status[0].name = "left", array.status[0].message = "left is fine", array.status[0].values = {{"depth_rate", "off"}};
+  array.status[1].name = "right", array.status[1].message = "right waits", array.status[1].values = {{"depth_rate", "off"}};
+  for (int i = 0; i < 100 && !(drive.shows("left is fine") && drive.shows("right waits")); ++i) {
+    left.publish(srf_engine::DIAGNOSTICS_TOPIC_NAME, array);
+    std::this_thread::sleep_for(10ms);
+    drive.draw();
+  }
+  CHECK(drive.shows("left is fine") && drive.shows("right waits"));  // both at a glance
+  drive.press("2").press("enter");  // the second phone's own page
+  CHECK(drive.shows("right waits") && !drive.shows("left is fine"));
+  drive.press("3").press("enter");  // its depth switch
+  for (int i = 0; i < 100 && !right_depth.value(); ++i) std::this_thread::sleep_for(10ms);
+  CHECK(right_depth.value() && !left_depth.value());
+}
+
+SRF_TEST(iphone_plugin_wants_a_prefix_for_each_phone) {
+  using iphone_srf::viz::Iphones;
+  CHECK(iphone_srf::viz::checked({{}}).size() == 1);  // the default: one phone with the plain names
+  CHECK(Iphones({{}})[0].topic("imu/data") == "imu/data" && Iphones({{.prefix = "left"}})[0].topic("imu/data") == "left/imu/data");
+  for (const Iphones& wrong : {Iphones{}, Iphones{{.prefix = "left"}, {.prefix = "left"}}, Iphones(2)}) {
+    bool refused = false;
+    try {
+      (void)iphone_srf::viz::checked(wrong);
+    } catch (const std::invalid_argument&) {
+      refused = true;
+    }
+    CHECK(refused);
+  }
 }

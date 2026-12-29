@@ -16,6 +16,12 @@ export const STREAMS: [key: string, parameter: string, label: SrfViz.Said, line:
 export interface Iphone extends HTMLElement {
   /** the names of the status and of the node, for the texts. These and the pickers are set before the element is on the page */
   about: string;
+  /** above everything, to tell several phones apart, with the arrow that folds. '' = none */
+  heading: string;
+  /** the arrow only calls fold(): the phone in the main tab folds with it */
+  open: boolean;
+  fold(open: boolean): void;
+  setOpen(open: boolean): void;
   node: string;
   pickers: HTMLElement[];
   /** the button of a stream (STREAMS) was pressed: it cannot be pressed again until this is done */
@@ -24,7 +30,7 @@ export interface Iphone extends HTMLElement {
   show(status: Status | null, place: SrfViz.Said): void;
 }
 
-const LEVELS = ['ok', 'warn', 'bad'];
+export const LEVELS = ['ok', 'warn', 'bad'];
 
 export default (w: Window) => {
   const tagName = 'srf-iphone';
@@ -33,6 +39,9 @@ export default (w: Window) => {
   @elementDefine(tagName, { window: w })
   class IphoneImpl extends w.HTMLElement implements Iphone {
     about = '';
+    heading = '';
+    open = true;
+    fold!: Iphone['fold'];
     node = '';
     pickers: HTMLElement[] = [];
     toggle!: Iphone['toggle'];
@@ -45,8 +54,12 @@ export default (w: Window) => {
       return `
         <style>
           srf-iphone { display: contents; }
+          srf-iphone .phone { grid-column: 1 / -1; }
+          srf-iphone:not(:first-child) .phone { margin-top: 10px; padding-top: 10px; border-top: 1px solid #263041; }
+          srf-iphone .phone[hidden], srf-iphone.folded > :not(.phone) { display: none; }
           srf-iphone :is([data-value$=_rate], [data-value=turning], [data-value=acceleration]) { font-weight: 600; }
         </style>
+        <div class="phone"><button type="button" class="iphone-fold"></button></div>
         ${row('status', t('iphone-srf.iphone.status'))}
         ${STREAMS.map(([key, , label]) => row(key, label)).join('')}
         ${row('turning', t('iphone-srf.common.turning'))}
@@ -61,9 +74,20 @@ export default (w: Window) => {
 
     @onConnectedAfter
     fill() {
+      const arrow = this.querySelector<HTMLElement>('.iphone-fold')!;
+      arrow.textContent = this.heading;
+      arrow.parentElement!.hidden = !this.heading;
+      say(arrow, t('iphone-srf.iphone.fold_this_phone'), 'title');
+      this.setOpen(this.open);
       this.querySelector('.btn-row')!.before(...this.pickers);
       STREAMS.forEach(([, parameter], i) => say(this.button(i), t('iphone-srf.iphone.parameter_2', this.node, parameter), 'title'));
       this.draw();
+    }
+
+    setOpen(open: boolean) {
+      this.open = open;
+      this.classList.toggle('folded', !open);
+      this.querySelector('.iphone-fold')?.setAttribute('aria-expanded', String(open));
     }
 
     show(status: Status | null, place: SrfViz.Said) {
@@ -96,6 +120,9 @@ export default (w: Window) => {
       write('clock', get('clock_offset') === '-' ? '-' : `${Number(get('clock_offset')).toFixed(3)} s`);
       write('position', this.place);
     }
+
+    @eventClickDelegateLight('.iphone-fold')
+    onFold() { this.fold(!this.open); }
 
     @eventClickDelegateLight('[data-stream]')
     async onStream(event: Event) {

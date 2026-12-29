@@ -222,6 +222,7 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 |---|---|---|
 | `enable_imu` | `true` | Publish the IMU. Changeable at run time |
 | `enable_color` / `enable_depth` / `enable_pointcloud` / `enable_gps` | `false` | Publish the color camera / depth / point cloud / position. Changeable at run time |
+| `prefix` | none | Goes in front of every topic (`iphone_left` → `iphone_left/imu/data`) and, with `_`, of every frame (`iphone_left_imu_link`): one node per phone — see [Several phones](#several-phones) (read-only) |
 | `imu_topic` / `color_topic` / `depth_topic` / `pointcloud_topic` / `gps_topic` | see [Topics](#topics) | Topic names (read-only) |
 | `imu_frame` | `imu_link` | Frame of the IMU (read-only) |
 | `port` | `2345` | The app's USB port (read-only) |
@@ -232,11 +233,20 @@ iphone_srf::SensorStreamNode phone(context);  // imu/data and diagnostics, until
 | `pointcloud_decimation` | `1` | Publish every Nth point. Changeable at run time |
 | `max_delay` | `0` s | USB: when the data comes later than this, connect again and go on with the newest (0 = off). A phone that is given more to send than the cable carries queues it, later and later. Changeable at run time |
 | `diagnostics_period` / `data_timeout` | `1.0` / `1.0` s | Health report interval; without data for this long (GPS: 10 s more) the status is a warning. Changeable at run time |
-| `diagnostics_name` | `iPhone` | Name in the `diagnostics` status. Changeable at run time |
+| `diagnostics_name` | `prefix`, or `iPhone` without one | Name in the `diagnostics` status. Changeable at run time |
 
-The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
+The node publishes its health on `diagnostics` once a second: state, waiting, reconnects, connected, connection (`usb`, or `wifi` and its port), imu_rate · color_rate · depth_rate · pointcloud_rate · gps_rate (Hz, or `off`), bad_messages, sample_age (s), clock_offset (s: `header.stamp` minus the phone's own time), angular_speed (°/s), acceleration (the length of the vector).
 
-With several phones plugged in, the first one on a cable that usbmuxd lists is used.
+### Several phones
+
+One node per phone, each with its `prefix` and, over Wi-Fi, its own port (put it into the app of that phone):
+
+```cpp
+iphone_srf::SensorStreamNode left(context, "iphone_left/sensor_stream", {{"prefix", "iphone_left"}, {"connection", "wifi"}, {"wifi_port", 5678}});
+iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"prefix", "iphone_right"}, {"connection", "wifi"}, {"wifi_port", 5679}});
+```
+
+The viewer plugins expect the node to be called `<prefix>/sensor_stream`. Over USB only one phone can be used: the first one on a cable that usbmuxd lists. Example: srf-examples' `tests/iphone-slam`.
 
 ### Switching topics on and off
 
@@ -323,11 +333,11 @@ Only one phone was used. Not measured: the delay on the cable, how often GPS com
 
 ![iPhone tab of the web viewer: graphs of acceleration, turning speed, orientation and message rate, the way the phone is held, and the status panel](docs/images/iphone-view.png)
 
-*The web plugin with the simulated phone standing upright on a robot that is not moving. Only the IMU is switched on.*
+*The web plugin with two phones (made-up data). An arrow folds a phone, a box stops receiving.*
 
 Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers. They use only topics and the parameter service, never the device, so they work from a viewer on another machine. "no data" when nothing arrived for 3 s.
 
-- **Main tab** (web, Qt) — live graphs on one time axis (10, 30 or 60 s, with a pause button): acceleration, turning speed and orientation (x red, y green, z blue), messages per second of each kind of data, and the GPS error once there is a fix. Gaps in the data stay open. Point at a graph, or press ← →, to read the values at that moment. Beside them the phone's attitude, and its picture while the color camera is on (received only while the tab is to be seen). When there is nothing to draw, the tab says why and what to do.
+- **Main tab** (web, Qt) — live graphs on one time axis (10, 30 or 60 s, with a pause button): acceleration, turning speed and orientation (x red, y green, z blue), messages per second of each kind of data, and the GPS error once there is a fix. Gaps in the data stay open. Point at a graph, or press ← →, to read the values at that moment. Above them the color picture, the depth (blue near, red far) and the phone's attitude; the box at each says whether this page receives it, without switching it off for others. Pictures are received only while the tab is to be seen. When there is nothing to draw, the tab says why and what to do.
 - **Right panel** (web, Qt) — status: level and message, rates, turning speed, acceleration, bad messages, sample age, clock offset, position. Then the settings: which topics to read (a list of those the robot has, or type one; kept for the next time) and an on/off switch for each kind of data (the node's `enable_*` parameters).
 - **Terminal** — one screen with the same status (without the position) and switches, no graphs.
 
@@ -337,7 +347,7 @@ Optional plugins for the [srf-viz](https://github.com/dooboostore-robotics/srf-v
 | Terminal | `iphone_srf::viz_tui` (`viz/tui/iphone_plugin.hpp`) | `registry.add("iphone", [] { return std::make_unique<iphone_srf::viz::IphoneTuiPlugin>(); });` | `iphone` (main menu, key `y` → "iPhone" screen) |
 | Web | `iphone_srf::viz_web` (`viz/web/iphone_srf_web_plugin.hpp`) | `iphone_srf::viz::register_web_plugin(registry);` | `iphone` (tab and panel "iPhone") |
 
-Each `register_*_plugin` and `IphoneTuiPlugin` take two optional names: the node's `diagnostics_name` (default `"iPhone"`) and the node's own name (default `"sensor_stream"`), which the switches use. The Qt and web ones also take the topics to start with (`imu/data`, `gps/fix`, `color_image/compressed`); what the user picks in the panel wins. The web plugin's `configure()` adds this repo's `artifacts/viz/web` (holding `iphone_srf.js`, built from `viz/web/front/*.ts`) to the gateway's static folders, so the app needs no copy of the JS.
+Without more they show the one phone without a `prefix`. For several, give the list of prefixes, the same in all three: `register_web_plugin(registry, {{.prefix = "iphone_left"}, {.prefix = "iphone_right"}})` (`viz/core/iphone_options.hpp`). The tab then shows the phones side by side and the panel one group for each. The arrow at a name folds that phone in both; a folded phone's pictures and IMU are not received. The web viewer keeps what is folded or not received in the address. The terminal shows one screen with a menu line for each phone. The web plugin's `configure()` adds this repo's `artifacts/viz/web` (holding `iphone_srf.js`, built from `viz/web/front/*.ts`) to the gateway's static folders, so the app needs no copy of the JS.
 
 Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). An app viewer adds `viz/` itself — adding it more than once is safe:
 

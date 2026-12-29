@@ -40,6 +40,7 @@ const srf_engine::msgs::rcl_interfaces::ParameterDescriptor& read_only() {
   return descriptor;
 }
 bool positive(double value) { return value > 0.0; }
+bool prefix_ok(const std::string& prefix) { return prefix.empty() || (prefix.front() != '/' && prefix.back() != '/' && prefix.find_first_of(" #:") == std::string::npos); }
 double length(const srf_engine::msgs::Vector3& v) { return std::hypot(v.x, v.y, v.z); }
 std::uint32_t big_endian(const std::uint8_t* p) {
   return static_cast<std::uint32_t>(p[0]) << 24 | static_cast<std::uint32_t>(p[1]) << 16 | static_cast<std::uint32_t>(p[2]) << 8 | p[3];
@@ -69,6 +70,7 @@ void thin_out(srf_engine::msgs::PointCloud2& cloud, std::int64_t decimation) {
 
 SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
+      prefix_(declare_parameter<std::string>("prefix", "", read_only(), prefix_ok).value()),
       imu_frame_(declare_parameter<std::string>("imu_frame", "imu_link", read_only()).value()),
       wifi_(declare_parameter<std::string>("connection", "usb", read_only()).value() == "wifi") {
   const auto connection = get_parameter_as<std::string>("connection");
@@ -83,7 +85,7 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
       std::lock_guard<std::mutex> lock(mutex_);
       counts_.at[kind] = now();  // just switched on: give it data_timeout before it is missed
     });
-    topics_[kind] = declare_parameter<std::string>(std::string(kNames[kind]) + "_topic", kTopics[kind], read_only()).value();
+    topics_[kind] = (prefix_.empty() ? "" : prefix_ + "/") + declare_parameter<std::string>(std::string(kNames[kind]) + "_topic", kTopics[kind], read_only()).value();
   }
   const double period = declare_parameter<double>("diagnostics_period", 1.0, positive, [this](const double& value) {
     diagnostics_timer_.cancel();
@@ -93,7 +95,7 @@ SensorStreamNode::SensorStreamNode(srf_engine::Context& context, std::string nam
   pointcloud_decimation_ = declare_parameter<std::int64_t>("pointcloud_decimation", 1, [](std::int64_t n) { return n >= 1; });
   max_delay_ = declare_parameter<double>("max_delay", 0.0, [](double value) { return value >= 0.0; });
   data_timeout_ = declare_parameter<double>("data_timeout", 1.0, positive);
-  diagnostics_name_ = declare_parameter<std::string>("diagnostics_name", "iPhone");
+  diagnostics_name_ = declare_parameter<std::string>("diagnostics_name", prefix_.empty() ? "iPhone" : prefix_);
   reported_at_ = now();
   port_->start([this] { return read_frames(); });
   diagnostics_timer_ = create_timer(period, [this] { publish_diagnostics(); });
@@ -209,13 +211,14 @@ void SensorStreamNode::on_message(const std::uint8_t* data, std::size_t size) {
       }
     }
     message->header.stamp = clock_.to_local(phone_stamp, arrived, *kind == Data::Imu);
+    if (*kind == Data::Imu) message->header.frame_id = imu_frame_;
+    if (!prefix_.empty()) message->header.frame_id = prefix_ + "_" + message->header.frame_id;  // two phones name their frames alike
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (*kind != Data::Gps) counts_.clock_offset = message->header.stamp - phone_stamp;  // nobody says that a fix has the same clock
       ++counts_.messages[index];
       counts_.at[index] = arrived;
       if constexpr (std::is_same_v<decltype(message), std::optional<srf_engine::msgs::Imu>>) {
-        message->header.frame_id = imu_frame_;
         counts_.angular_speed = length(message->angular_velocity);
         counts_.acceleration = length(message->linear_acceleration);
       }
@@ -249,6 +252,7 @@ void SensorStreamNode::publish_diagnostics() {
   const bool connected = port_->is_connected();
   const bool ever = counts.any_at >= 0.0, silent = !ever || time - counts.any_at > data_timeout_.value();
   add("connected", connected ? "true" : "false");
+  add("connection", wifi_ ? "wifi " + std::to_string(get_parameter_as<std::int64_t>("wifi_port")) : "usb");
   std::string missing;
   bool all_off = true;
   for (std::size_t kind = 0; kind < kKinds; ++kind) {
@@ -302,9 +306,9 @@ void SensorStreamNode::publish_diagnostics() {
   if (status.message != said_) {
     said_ = status.message;
     if (status.level == 0) {
-      logger().info("iPhone: %s", said_.c_str());
+      logger().info("%s: %s", status.name.c_str(), said_.c_str());
     } else {
-      logger().warn("iPhone: %s", said_.c_str());
+      logger().warn("%s: %s", status.name.c_str(), said_.c_str());
     }
   }
   status.message += since;  // not in the log: it changes every second

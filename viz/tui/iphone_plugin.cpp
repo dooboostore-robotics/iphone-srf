@@ -9,14 +9,19 @@
 
 namespace iphone_srf::viz {
 
-IphoneTuiPlugin::IphoneTuiPlugin(std::string status_name, std::string node, std::string menu_key)
-    : status_name_(std::move(status_name)), node_(std::move(node)), menu_key_(std::move(menu_key)) {}
+IphoneTuiPlugin::IphoneTuiPlugin(Iphones phones, std::string menu_key) : phones_(checked(std::move(phones))), menu_key_(std::move(menu_key)) {}
 IphoneTuiPlugin::~IphoneTuiPlugin() = default;
 
 void IphoneTuiPlugin::install(srf_viz::tui::App& app) {
-  status_ = std::make_unique<srf_viz::core::DeviceStatus>(app.store(), status_name_);
-  const srf_viz::core::DeviceStatus& status = *status_;
-  app.navigator().route("iphone", [&status, &app, node = node_](const srf_viz::core::Params&) { return std::make_unique<IphonePage>(status, app, node); });
+  std::vector<IphonesPage::Entry> entries;
+  for (const auto& phone : phones_) {
+    const auto& status = *statuses_.emplace_back(std::make_unique<srf_viz::core::DeviceStatus>(app.store(), phone.status_name()));
+    entries.push_back({&status, phone.node()});
+  }
+  app.navigator().route("iphone", [entries, &app](const srf_viz::core::Params&) -> std::unique_ptr<srf_viz::tui::Page> {
+    if (entries.size() == 1) return std::make_unique<IphonePage>(*entries[0].status, app, entries[0].node);
+    return std::make_unique<IphonesPage>(entries, app);
+  });
   app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, "iPhone", app.window(), [&app] { return app.navigator().make("iphone"); });
 }
 

@@ -9,8 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud only against a stand-in usbmuxd.
 
+### Added
+
+- Several phones: `prefix` of `SensorStreamNode` (topics, frames, status name) and a list of prefixes for the viewer plugins. The iPhone tab shows the phones side by side; an arrow folds a phone, a box stops receiving its color, depth or IMU on this page.
+- The iPhone tab shows the depth.
+- `diagnostics` has `connection` (`usb`, or `wifi` and its port).
+
 ### Changed
 
+- **Breaking**: `register_web_plugin`, `register_qt_plugin` and `IphoneTuiPlugin` take a list of `IphoneOptions` instead of the names of the status, the node and the topics.
 - The web plugin is written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/iphone_srf.js`, served as `/iphone_srf.js` (was `/plugins/iphone.js`). It looks and works as before, and needs a srf-viz that serves `/swc.js`.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).
 - Terminal viewer: the menu key of the iPhone screen is `y` (`u` is the drone teleop of srf-viz).

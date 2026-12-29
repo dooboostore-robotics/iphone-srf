@@ -14,7 +14,7 @@ if(TARGET srf_viz::core AND NOT TARGET iphone_srf_viz_core)
 endif()
 
 if(TARGET srf_viz::qt AND NOT TARGET iphone_srf_viz_qt)
-  add_library(iphone_srf_viz_qt STATIC qt/iphone_srf_qt_plugin.cpp)
+  add_library(iphone_srf_viz_qt STATIC qt/iphone_srf_qt_plugin.cpp qt/iphone_view.cpp)
   add_library(iphone_srf::viz_qt ALIAS iphone_srf_viz_qt)
   set_target_properties(iphone_srf_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(iphone_srf_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)
@@ -24,7 +24,7 @@ endif()
 if(TARGET srf_viz::web AND NOT TARGET iphone_srf_viz_web)
   add_library(iphone_srf_viz_web STATIC web/iphone_srf_web_plugin.cpp)
   add_library(iphone_srf::viz_web ALIAS iphone_srf_viz_web)
-  target_include_directories(iphone_srf_viz_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/web)
+  target_include_directories(iphone_srf_viz_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/web)  # core/iphone_options.hpp
   target_link_libraries(iphone_srf_viz_web PUBLIC srf_viz::web)
   target_compile_definitions(iphone_srf_viz_web PRIVATE IPHONE_SRF_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/../artifacts/viz/web")
   srf_viz_web_library(iphone_srf_viz_web)  # web/front/*.ts → ../artifacts/viz/web/iphone_srf.js

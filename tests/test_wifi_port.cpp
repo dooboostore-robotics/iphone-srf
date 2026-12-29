@@ -6,6 +6,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -107,6 +109,69 @@ SRF_TEST(sensor_stream_node_puts_chunks_together_over_wifi_and_takes_the_phone_b
   const Phone again(port);
   again.send(motion[0]);
   CHECK(seen.wait([&] { return seen.imus == 2; }));
+}
+
+SRF_TEST(sensor_stream_node_keeps_two_phones_apart_by_their_prefix) {
+  srf_engine::Context context;
+  std::mutex mutex;
+  std::map<std::string, std::string> frames;  // topic → frame
+  std::map<std::string, std::string> connections;  // status name → connection
+  const auto imu = [&](const std::string& topic) {
+    return context.topics().subscribe<msgs::Imu>(topic, [&, topic](const msgs::Imu& m) {
+      const std::lock_guard<std::mutex> lock(mutex);
+      frames[topic] = m.header.frame_id;
+    });
+  };
+  const auto depth = [&](const std::string& topic) {
+    return context.topics().subscribe<msgs::Image>(topic, [&, topic](const msgs::Image& m) {
+      const std::lock_guard<std::mutex> lock(mutex);
+      frames[topic] = m.header.frame_id;
+    });
+  };
+  const auto plain_imu = imu("imu/data"), left_imu = imu("left/imu/data"), right_imu = imu("right/imu/data");
+  const auto left_depth = depth("left/depth_image"), right_depth = depth("right/depth_image");
+  const auto health = context.topics().subscribe<msgs::DiagnosticArray>("diagnostics", [&](const msgs::DiagnosticArray& m) {
+    const std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& status : m.status)
+      for (const auto& entry : status.values)
+        if (entry.key == "connection") connections[status.name] = entry.value;
+  });
+  const auto wait = [&](const auto& ready) {
+    for (int i = 0; i < 1000; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(5))) {
+      const std::lock_guard<std::mutex> lock(mutex);
+      if (ready()) return true;
+    }
+    return false;
+  };
+  const int left_port = free_port(), right_port = free_port();
+  CHECK(left_port != right_port);
+  const auto parameters = [](const std::string& prefix, int port) {
+    return std::map<std::string, srf_engine::ParamValue>{{"prefix", prefix}, {"connection", std::string("wifi")}, {"wifi_port", std::int64_t{port}}, {"enable_depth", true}, {"diagnostics_period", 0.05}};
+  };
+  const iphone_srf::SensorStreamNode left(context, "left/sensor_stream", parameters("left", left_port)), right(context, "right/sensor_stream", parameters("right", right_port));
+  const Phone left_phone(left_port), right_phone(right_port);
+  left_phone.send(messages::chunks(1, messages::imu(), 1000)[0]);
+  right_phone.send(messages::chunks(1, messages::depth(), 1000)[0]);
+  CHECK(wait([&] { return frames.size() == 2 && connections.size() == 2; }));
+  const std::lock_guard<std::mutex> lock(mutex);
+  CHECK_EQ(std::string("left_imu_link"), frames["left/imu/data"]);
+  CHECK_EQ(std::string("right_phone_depth"), frames["right/depth_image"]);
+  CHECK_EQ(std::size_t{2}, frames.size());  // nothing under another name
+  CHECK_EQ("wifi " + std::to_string(left_port), connections["left"]);
+  CHECK_EQ("wifi " + std::to_string(right_port), connections["right"]);
+}
+
+SRF_TEST(sensor_stream_node_refuses_a_prefix_that_makes_no_topic) {
+  srf_engine::Context context;
+  for (const std::string prefix : {"/left", "left/", "left phone"}) {
+    bool refused = false;
+    try {
+      iphone_srf::SensorStreamNode node(context, "sensor_stream", {{"prefix", prefix}});
+    } catch (const std::exception&) {
+      refused = true;
+    }
+    CHECK(refused);
+  }
 }
 
 SRF_TEST(sensor_stream_node_wants_usb_or_wifi) {

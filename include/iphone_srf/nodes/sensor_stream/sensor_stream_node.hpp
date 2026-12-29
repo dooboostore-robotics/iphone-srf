@@ -28,6 +28,8 @@ namespace iphone_srf {
 //   enable_imu true, enable_color false, enable_depth false, enable_pointcloud false, enable_gps false (tells where you are) —
 //   switch at run time through <node>/set_parameters; the connection stays
 // Read-only:
+//   prefix "": the name of this phone when there are several, "iphone_left" → the topics iphone_left/imu/data …, the frames iphone_left_imu_link …, and that
+//     name on `diagnostics`. The viewer plugins are given the same prefix and expect the node to be called <prefix>/sensor_stream
 //   imu_topic "imu/data", color_topic "color_image/compressed", depth_topic "depth_image", pointcloud_topic "pointcloud",
 //   gps_topic "gps/fix"
 //   imu_frame "imu_link"
@@ -58,6 +60,7 @@ class SensorStreamNode final : public srf_engine::Node {
 
   std::array<srf_engine::Parameter<bool>, kKinds> enabled_;  // off = not decoded either
   std::array<std::string, kKinds> topics_;
+  const std::string prefix_;  // before imu_frame_
   std::string imu_frame_;
   const bool wifi_;
   struct Chunks {
