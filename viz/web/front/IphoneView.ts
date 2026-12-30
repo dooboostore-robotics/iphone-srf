@@ -2,7 +2,6 @@
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { LEVELS, STREAMS, type Status } from './Iphone.ts';
-import type { TouchPad } from './TouchPad.ts';
 
 export type PictureName = 'color' | 'depth';
 export type Stream = PictureName | 'imu';
@@ -18,7 +17,7 @@ export interface IphoneView extends HTMLElement {
   /** what is received on this page. The boxes change it, then changed() is called */
   streams: Record<Stream, boolean>;
   changed(): void;
-  touch: TouchPad;
+  touch: HTMLElementTagNameMap['srf-touch-pad'];
   chart: HTMLElementTagNameMap['srf-time-chart'];
   attitude: HTMLElementTagNameMap['srf-attitude'];
   canvas(name: PictureName): HTMLCanvasElement;

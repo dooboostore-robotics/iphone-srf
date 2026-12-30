@@ -4,7 +4,6 @@ import { drawDepth } from 'srf-viz/util';
 import defineIphone, { STREAMS, type Iphone } from './Iphone.ts';
 import defineIphoneView, { VIEW_STREAMS, type IphoneView, type Stream } from './IphoneView.ts';
 import { Pictures, type PictureHost } from './Pictures.ts';
-import defineTouchPad, { type Touch, type TouchPad } from './TouchPad.ts';
 
 const NO_DATA = 3000;  // ms
 
@@ -22,6 +21,7 @@ const KIND_STRING = 2;
 const LINES = STREAMS.filter(([, , , line]) => line);  // of the rate graph
 type Results = { results?: { successful: boolean; reason?: string }[] };
 type Picker = HTMLElementTagNameMap['srf-topic-picker'];
+type Touch = Parameters<HTMLElementTagNameMap['srf-touch-pad']['press']>[0];
 export type PhoneHost = {
   onTopic(name: 'diagnostics', callback: (message: Diagnostics) => void): () => void;
   onTopic(name: `${string}touch`, callback: (message: Text) => void): () => void;
@@ -36,7 +36,7 @@ export class Phone {
   private readonly node: string;
   private readonly chart = document.createElement('srf-time-chart');
   private readonly attitude = document.createElement('srf-attitude');
-  private readonly touch = document.createElement(defineTouchPad(window)) as TouchPad;
+  private readonly touch = document.createElement('srf-touch-pad');
   private readonly source = Math.random().toString(36).slice(2);  // this page, for the node: one viewer at a time has the screen
   private readonly cells = this.makeCells();
   private readonly color: Pictures;
@@ -91,6 +91,7 @@ export class Phone {
     this.color.listen(this.pick('color', { label: t('iphone-srf.iphone.color_topic'), type: 'sensor_msgs/Image', kind: 17, topic: 'color_image/compressed', onChange: (topic) => this.color.listen(topic) }).topic);
     this.depth.listen(this.pick('depth', { label: t('iphone-srf.iphone.depth_topic'), type: 'sensor_msgs/Image', kind: 17, topic: 'depth_image', onChange: (topic) => this.depth.listen(topic) }).topic);
     this.pick('gps', { label: t('iphone-srf.iphone.gps_topic'), type: 'sensor_msgs/NavSatFix', kind: 22, topic: 'gps/fix', onMessage: (message: Fix) => this.onFix(message), onChange: () => { this.fix = null; this.chart.clear(); } });
+    this.touch.size = { width: 390, height: 844 };  // as include/iphone_srf/touch.hpp
     this.touch.press = (touch) => { if (this.fresh()) this.send(touch); };
     host.registerTopic({ name: this.topic('touch'), kind: KIND_STRING, qos: 'sensor', source: 'iPhone' }).catch(() => {});
     host.onTopic(this.topic('touch') as 'touch', (message) => { if (this.touches()) this.touch.show(JSON.parse(message.data)); });
