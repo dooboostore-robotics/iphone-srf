@@ -252,7 +252,7 @@ iphone_srf::SensorStreamNode left(context, "iphone_left/sensor_stream", {{"prefi
 iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"prefix", "iphone_right"}, {"connection", "wifi"}, {"wifi_port", 5679}});
 ```
 
-The viewer plugins expect the node to be called `<prefix>/sensor_stream`. Over USB only one phone can be used: the first one on a cable that usbmuxd lists. Example: srf-examples' `tests/iphone-slam`.
+The viewer plugins expect the node to be called `<prefix>/sensor_stream`. Over USB only one phone can be used: the first one on a cable that usbmuxd lists. Example: srf-examples' `examples/iphone-slam`.
 
 ### Touches
 
@@ -373,7 +373,7 @@ add_subdirectory(<path>/iphone-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_vi
 target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # or iphone_srf::viz_qt · iphone_srf::viz_tui
 ```
 
-This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which builds the plugins when srf-viz was added before the driver. Example: srf-examples' `tests/rgbd-slam`.
+This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which builds the plugins when srf-viz was added before the driver. Example: srf-examples' `examples/rgbd-slam`.
 
 ## Simulator
 

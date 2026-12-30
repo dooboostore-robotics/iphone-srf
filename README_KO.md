@@ -252,7 +252,7 @@ iphone_srf::SensorStreamNode left(context, "iphone_left/sensor_stream", {{"prefi
 iphone_srf::SensorStreamNode right(context, "iphone_right/sensor_stream", {{"prefix", "iphone_right"}, {"connection", "wifi"}, {"wifi_port", 5679}});
 ```
 
-뷰어 플러그인은 노드 이름이 `<prefix>/sensor_stream` 이라고 본다. USB 로는 한 대만 쓸 수 있다: usbmuxd 가 첫째로 알려 주는 폰이다. 예: srf-examples 의 `tests/iphone-slam`.
+뷰어 플러그인은 노드 이름이 `<prefix>/sensor_stream` 이라고 본다. USB 로는 한 대만 쓸 수 있다: usbmuxd 가 첫째로 알려 주는 폰이다. 예: srf-examples 의 `examples/iphone-slam`.
 
 ### 터치
 
@@ -373,7 +373,7 @@ add_subdirectory(<path>/iphone-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/iphone_srf_vi
 target_link_libraries(my_viz_web PRIVATE iphone_srf::viz_web)   # 또는 iphone_srf::viz_qt · iphone_srf::viz_tui
 ```
 
-이 저장소의 `CMakeLists.txt` 도 마지막에 `add_subdirectory(viz)` 가 있어서, srf-viz 가 드라이버보다 먼저 추가돼 있으면 플러그인을 빌드한다. 예: srf-examples 의 `tests/rgbd-slam`.
+이 저장소의 `CMakeLists.txt` 도 마지막에 `add_subdirectory(viz)` 가 있어서, srf-viz 가 드라이버보다 먼저 추가돼 있으면 플러그인을 빌드한다. 예: srf-examples 의 `examples/rgbd-slam`.
 
 ## 시뮬레이터
 
