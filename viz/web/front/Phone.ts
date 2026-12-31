@@ -20,8 +20,8 @@ type Text = SrfViz.Messages[2];
 const KIND_STRING = 2;
 const LINES = STREAMS.filter(([, , , line]) => line);  // of the rate graph
 type Results = { results?: { successful: boolean; reason?: string }[] };
-type Picker = HTMLElementTagNameMap['srf-topic-picker'];
-type Touch = Parameters<HTMLElementTagNameMap['srf-touch-pad']['press']>[0];
+type Picker = HTMLElementTagNameMap['srf-viz-topic-picker'];
+type Touch = Parameters<HTMLElementTagNameMap['srf-viz-touch-pad']['press']>[0];
 export type PhoneHost = {
   onTopic(name: 'diagnostics', callback: (message: Diagnostics) => void): () => void;
   onTopic(name: `${string}touch`, callback: (message: Text) => void): () => void;
@@ -34,9 +34,9 @@ export class Phone {
   /** SensorStreamNode's name on `diagnostics` */
   private readonly name: string;
   private readonly node: string;
-  private readonly chart = document.createElement('srf-time-chart');
-  private readonly attitude = document.createElement('srf-attitude');
-  private readonly touch = document.createElement('srf-touch-pad');
+  private readonly chart = document.createElement('srf-viz-time-chart');
+  private readonly attitude = document.createElement('srf-viz-attitude');
+  private readonly touch = document.createElement('srf-viz-touch-pad');
   private readonly source = Math.random().toString(36).slice(2);  // this page, for the node: one viewer at a time has the screen
   private readonly cells = this.makeCells();
   private readonly color: Pictures;
@@ -137,7 +137,7 @@ export class Phone {
   private get(key: string) { return (this.status?.values || []).find((entry) => entry.key === key)?.value ?? '-'; }
 
   private pick(name: string, options: Omit<Parameters<Picker['start']>[1], 'key'>) {
-    const picker = document.createElement('srf-topic-picker');
+    const picker = document.createElement('srf-viz-topic-picker');
     picker.start(this.host, { qos: 'sensor', ...options, topic: this.topic(options.topic), key: `${this.prefix || 'iphone'}.${name}` });
     this.panel.pickers.push(picker);
     return picker;

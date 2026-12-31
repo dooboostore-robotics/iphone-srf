@@ -17,9 +17,9 @@ export interface IphoneView extends HTMLElement {
   /** what is received on this page. The boxes change it, then changed() is called */
   streams: Record<Stream, boolean>;
   changed(): void;
-  touch: HTMLElementTagNameMap['srf-touch-pad'];
-  chart: HTMLElementTagNameMap['srf-time-chart'];
-  attitude: HTMLElementTagNameMap['srf-attitude'];
+  touch: HTMLElementTagNameMap['srf-viz-touch-pad'];
+  chart: HTMLElementTagNameMap['srf-viz-time-chart'];
+  attitude: HTMLElementTagNameMap['srf-viz-attitude'];
   canvas(name: PictureName): HTMLCanvasElement;
   /** is there such a picture now? */
   picture(name: PictureName, there: boolean): void;
