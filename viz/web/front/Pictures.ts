@@ -15,18 +15,18 @@ export class Pictures {
 
   /** from another topic from now on */
   listen(topic: string) {
-    if (this.receiving) this.host.rpc('topic/unsubscribe', { name: this.topic }).catch(() => {});
+    if (this.receiving) this.host.callService('topic/unsubscribe', { name: this.topic }).catch(() => {});
     this.receiving = false;
     this.stop?.();
     this.topic = topic;
     this.host.registerTopic({ name: topic, kind: KIND_IMAGE, qos: 'sensor', subscribe: false }).catch(() => {});
-    this.stop = this.host.onTopic(topic, (image) => { void this.show(image); });
+    this.stop = this.host.subscribe(topic, (image) => { void this.show(image); });
   }
 
   receive(wanted: boolean) {
     if (wanted === this.receiving) return;
     this.receiving = wanted;
-    this.host.rpc(wanted ? 'topic/subscribe' : 'topic/unsubscribe', { name: this.topic }).catch(() => { this.receiving = !wanted; });
+    this.host.callService(wanted ? 'topic/subscribe' : 'topic/unsubscribe', { name: this.topic }).catch(() => { this.receiving = !wanted; });
   }
 
   /** did one come within this time (ms)? */

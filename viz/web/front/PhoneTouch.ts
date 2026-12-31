@@ -14,7 +14,7 @@ export class PhoneTouch {
     this.pad.size = { width: 390, height: 844 };  // as include/iphone_srf/touch.hpp
     this.pad.press = (touch) => { if (there()) this.send(touch); };
     host.registerTopic({ name: topic('touch'), kind: KIND_STRING, qos: 'sensor', source: 'iPhone' }).catch(() => {});
-    host.onTopic(topic('touch') as 'touch', ({ data }) => { if (publishes()) this.pad.show(JSON.parse(data)); });
+    host.subscribe(topic('touch') as 'touch', ({ data }) => { if (publishes()) this.pad.show(JSON.parse(data)); });
   }
 
   /** nothing is shown when the node publishes none any more */
@@ -23,6 +23,6 @@ export class PhoneTouch {
   private send(touch: Parameters<Pad['press']>[0]) {
     const writer = new this.host.Writer();
     writer.str(JSON.stringify({ source: this.source, ...touch }));
-    this.host.sendBinary(this.topic('touch_input'), KIND_STRING, writer.result());
+    this.host.publish(this.topic('touch_input'), KIND_STRING, writer.result());
   }
 }

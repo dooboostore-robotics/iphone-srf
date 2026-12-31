@@ -124,7 +124,7 @@ export class Phone {
 
   private async toggle(stream: number) {
     const [key, parameter, label] = STREAMS[stream], next = this.status.value(key) === 'off';
-    const { results } = await this.host.rpc('params/set', { node: this.node, parameters: { [parameter]: next } })
+    const { results } = await this.host.callService('params/set', { node: this.node, parameters: { [parameter]: next } })
       .catch((error: Error) => ({ results: [{ successful: false, reason: error.message }] }));
     const result: Partial<SrfViz.ParameterResult> = results?.[0] ?? {};
     this.host.toast(t((tr) => `${tr(label)}: ${result.successful ? next ? tr('iphone-srf.iphone.on') : tr('iphone-srf.iphone.off') : result.reason || tr('iphone-srf.iphone.failed_2')}`));
