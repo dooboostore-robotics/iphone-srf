@@ -1,4 +1,4 @@
-// <srf-iphone>: what the phone says about itself, as index.ts hands it over, the topics to read and one button per kind of data. It only says which one was pressed
+// <iphone-srf-panel>: what the phone says about itself, as Phone.ts hands it over, the topics to read and one button per kind of data. It only says which one was pressed
 import { elementDefine, eventClickDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { setLevel } from 'srf-viz/util';
@@ -32,9 +32,14 @@ export interface Iphone extends HTMLElement {
 }
 
 export const LEVELS = ['ok', 'warn', 'bad'];
+/** the arrow that folds a phone, here and in the main tab: each may be on the page without the other */
+export const FOLD_STYLE = `
+          .iphone-fold { display:inline-flex; align-items:center; gap:8px; padding:3px 6px 3px 0; border:0; background:none; color:#e8eef8; font:inherit; font-weight:600; white-space:nowrap; cursor:pointer; }
+          .iphone-fold::before { content:''; flex:none; width:7px; height:7px; margin:0 3px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+          .iphone-fold[aria-expanded="false"]::before { transform:translateX(-2px) rotate(-45deg); }`;
 
 export default (w: Window) => {
-  const tagName = 'srf-iphone';
+  const tagName = 'iphone-srf-panel';
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
@@ -54,11 +59,11 @@ export default (w: Window) => {
       const row = (name: string, label: SrfViz.Said) => `<div class="field"><label>${label}</label><div class="value" data-value="${name}"></div></div>`;
       return `
         <style>
-          srf-iphone { display: contents; }
-          srf-iphone .phone { grid-column: 1 / -1; }
-          srf-iphone:not(:first-child) .phone { margin-top: 10px; padding-top: 10px; border-top: 1px solid #263041; }
-          srf-iphone .phone[hidden], srf-iphone.folded > :not(.phone) { display: none; }
-          srf-iphone :is([data-value$=_rate], [data-value=turning], [data-value=acceleration]) { font-weight: 600; }
+          iphone-srf-panel { display: contents; }
+          ${FOLD_STYLE}
+          iphone-srf-panel .phone { grid-column: 1 / -1; margin-top: 10px; padding-top: 10px; border-top: 1px solid #263041; }
+          iphone-srf-panel .phone[hidden], iphone-srf-panel.folded > :not(.phone) { display: none; }
+          iphone-srf-panel :is([data-value$=_rate], [data-value=turning], [data-value=acceleration]) { font-weight: 600; }
         </style>
         <div class="phone"><button type="button" class="iphone-fold"></button></div>
         ${row('status', t('iphone-srf.iphone.status'))}

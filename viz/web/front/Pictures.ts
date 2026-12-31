@@ -1,9 +1,8 @@
-// The pictures of one topic, drawn on one canvas. They are heavy on Wi-Fi: received only while they are wanted
-export type Image = SrfViz.Messages[17];
-export type PictureHost = { onTopic(name: string, callback: (image: Image) => void): () => void } & SrfViz.Host;
+import type { Image, PhoneHost } from './PhoneHost.ts';
 
 const KIND_IMAGE = 17;
 
+/** The pictures of one topic, drawn on one canvas. They are heavy on Wi-Fi: received only while they are wanted */
 export class Pictures {
   private topic = '';
   private receiving = false;
@@ -12,7 +11,7 @@ export class Pictures {
   private stop?: () => void;
 
   /** draw: rejects when the picture cannot be read */
-  constructor(private readonly host: PictureHost, private readonly draw: (image: Image) => Promise<void>) {}
+  constructor(private readonly host: PhoneHost, private readonly draw: (image: Image) => Promise<void>) {}
 
   /** from another topic from now on */
   listen(topic: string) {
