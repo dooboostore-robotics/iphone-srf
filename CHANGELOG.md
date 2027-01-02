@@ -18,6 +18,7 @@ IMU and GPS tried on a real iPhone (2026-12-23); color, depth and point cloud on
 
 ### Changed
 
+- The texts of the viewer plugins are in `configs/lang/` (were in `artifacts/lang/`). A plugin gives the folder to the viewer (`add_lang` of srf-viz), so they are read at start and not built in.
 - Terminal: the tab calls through `ServiceService` (needs the srf-viz with `core/services/`).
 - Web: the panel and the tab are classes, one a file, given as `export default` (`SrfViz.PluginDefinition` of srf-viz); the elements are `<iphone-srf-tab>`, `<iphone-srf-panel>` and `<iphone-srf-view>`. They look and work as before. New: a finger that is down on the screen of the phone is lifted when the tab is left.
 - The touch pad of the web tab is `<srf-touch-pad>` of srf-viz, shared with browser-srf (was `<srf-iphone-touch>` here).

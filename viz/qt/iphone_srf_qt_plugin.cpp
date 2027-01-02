@@ -18,6 +18,7 @@ IphoneQtPlugin::IphoneQtPlugin(Iphones phones) : VizPlugin({"iphone", "iPhone", 
 IphoneQtPlugin::~IphoneQtPlugin() = default;
 
 void IphoneQtPlugin::initialize(srf_viz::qt::VizHost& host) {
+  host.add_lang(IPHONE_SRF_LANG);
   auto* tab = new QWidget;
   auto* side_by_side = new QHBoxLayout(tab);
   side_by_side->setContentsMargins(0, 0, 0, 0);

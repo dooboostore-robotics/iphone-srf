@@ -13,6 +13,7 @@ IphoneTuiPlugin::IphoneTuiPlugin(Iphones phones, std::string menu_key) : phones_
 IphoneTuiPlugin::~IphoneTuiPlugin() = default;
 
 void IphoneTuiPlugin::install(srf_viz::tui::App& app) {
+  app.add_lang(IPHONE_SRF_LANG);
   std::vector<IphonesPage::Entry> entries;
   for (const auto& phone : phones_) {
     const auto& status = *statuses_.emplace_back(std::make_unique<srf_viz::core::DeviceStatus>(app.store(), phone.status_name()));

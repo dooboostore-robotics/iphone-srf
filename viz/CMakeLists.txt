@@ -5,6 +5,8 @@
 #
 # core/  — Qt · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (iphone_srf::viz_core)
 # qt/    — Qt 패널 (iphone_srf::viz_qt)   web/ — 웹 패널 (iphone_srf::viz_web)   tui/ — 터미널 화면 (iphone_srf::viz_tui)   tests/ — 시험
+add_compile_definitions(IPHONE_SRF_LANG="${CMAKE_CURRENT_SOURCE_DIR}/../configs/lang")  # the texts: a plugin gives this folder to host.add_lang
+
 if(TARGET srf_viz::core AND NOT TARGET iphone_srf_viz_core)
   add_library(iphone_srf_viz_core STATIC core/iphone_report.cpp)
   add_library(iphone_srf::viz_core ALIAS iphone_srf_viz_core)
@@ -44,5 +46,3 @@ if(TARGET srf_viz::tui AND TARGET iphone_srf_viz_core AND NOT TARGET iphone_srf_
     add_test(NAME iphone_srf_viz_tests COMMAND iphone_srf_viz_tests)
   endif()
 endif()
-
-srf_engine_translations(iphone_srf_viz_core iphone_srf_viz_qt iphone_srf_viz_web)  # ../artifacts/lang

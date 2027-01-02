@@ -34,6 +34,7 @@ IphoneWebPlugin::IphoneWebPlugin(Iphones phones) : VizWebPlugin({"iphone", "iPho
 
 void IphoneWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(IPHONE_SRF_VIZ_WEB_WWW);
+  host.add_lang(IPHONE_SRF_LANG);
   for (const auto& phone : phones_) {
     host.add_topic({phone.topic("imu/data"), srf_engine::net::Kind::Imu, srf_engine::QOS_SENSOR_DATA});  // the graphs
     host.add_topic({phone.topic("gps/fix"), srf_engine::net::Kind::NavSatFix, srf_engine::QOS_SENSOR_DATA});
